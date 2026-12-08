@@ -1,0 +1,105 @@
+name: family-shopping
+
+x-api-env: &api-env
+  APP_ENV: ${APP_ENV:-dev}
+  DB_HOST: db
+  DB_PORT: 3306
+  DB_NAME: ${MYSQL_DATABASE:-family_shopping}
+  DB_USER: ${MYSQL_USER:-family}
+  DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+  DATABASE_URL: mysql://${MYSQL_USER:-family}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE:-family_shopping}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  SMS_PROVIDER: ${SMS_PROVIDER:-console}
+  PUSH_PROVIDER: ${PUSH_PROVIDER:-log}
+  FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
+  FCM_CREDENTIALS_FILE: ${FCM_CREDENTIALS_FILE:-}
+  PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://family.example.com}
+  RECEIPTS_DIR: /data/receipts
+
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-family_shopping}
+      MYSQL_USER: ${MYSQL_USER:-family}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      # Lets the app user create the audit-log triggers with binary logging on.
+      - --log-bin-trust-function-creators=1
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./deploy/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build:
+      context: ./backend
+      target: base
+    restart: unless-stopped
+    environment: *api-env
+    volumes:
+      - receipts_data:/data/receipts
+      - ./secrets:/run/secrets/app:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    build:
+      context: ./backend
+      target: base
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *api-env
+      RUN_MIGRATIONS: "0"
+    volumes:
+      - ./secrets:/run/secrets/app:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # docker compose --profile test run --rm tests
+  tests:
+    profiles: ["test"]
+    build:
+      context: ./backend
+      target: dev
+    environment:
+      <<: *api-env
+      APP_ENV: test
+      DB_NAME: family_shopping_test
+      DATABASE_URL: mysql://${MYSQL_USER:-family}:${MYSQL_PASSWORD}@db:3306/family_shopping_test
+    command: ["pytest", "-q"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
+  receipts_data:

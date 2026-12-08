@@ -1,0 +1,28 @@
+[project]
+name = "family-shopping-api"
+version = "0.1.0"
+description = "Backend for the family shopping, services and expenses tracker"
+requires-python = ">=3.12"
+# Runtime and dev dependencies are pinned in requirements.txt / requirements-dev.txt.
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
+ignore = [
+    "S608",   # SQL built only from whitelisted column names; values always go through %s params
+    "S105", "S106",  # "token_type" etc. are not passwords
+    "B008",   # FastAPI Depends()/File() in defaults
+    "UP046", "UP040",  # keep Generic[T] for pydantic compatibility
+    "RUF001", "RUF002", "RUF003",  # Cyrillic text is intentional
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S311", "S108", "E402"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+testpaths = ["tests"]

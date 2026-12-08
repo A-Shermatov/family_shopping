@@ -1,0 +1,311 @@
+from decimal import Decimal
+from typing import Any
+
+import aiomysql
+
+from app.core import events
+from app.core.db import db
+from app.core.errors import BadRequest, Conflict, Forbidden, NotFound
+from app.core.security import utcnow
+from app.modules.circles.deps import Membership
+from app.modules.items import repository as repo
+from app.modules.items.schemas import CategoryOut, ClaimOut, ItemOut, UnavailableItem
+from app.modules.users import service as users_service
+
+# --- categories --------------------------------------------------------------
+
+
+def category_out(row: dict[str, Any]) -> CategoryOut:
+    return CategoryOut(
+        id=row["id"],
+        name=row["name"],
+        item_type=row["item_type"],
+        color=row["color"],
+        icon=row["icon"],
+        is_global=row["circle_id"] is None,
+    )
+
+
+async def list_categories(m: Membership) -> list[CategoryOut]:
+    async with db.connection() as conn:
+        return [category_out(r) for r in await repo.list_categories(conn, m.circle_id)]
+
+
+async def create_category(m: Membership, data: dict[str, Any]) -> CategoryOut:
+    async with db.transaction() as conn:
+        category_id = await repo.create_category(conn, circle_id=m.circle_id, **data)
+        return category_out(await repo.get_category(conn, category_id))
+
+
+async def archive_category(m: Membership, category_id: int) -> None:
+    async with db.transaction() as conn:
+        row = await repo.get_category(conn, category_id)
+        if row is None or row["circle_id"] != m.circle_id:
+            raise NotFound("Категория не найдена", code="category_not_found")
+        await repo.update_category(conn, category_id, {"is_archived": True})
+
+
+async def validate_category(conn: aiomysql.Connection, circle_id: int, category_id: int | None) -> None:
+    """Public: the category must be global or belong to this circle."""
+    if category_id is None:
+        return
+    row = await repo.get_category(conn, category_id)
+    if row is None or row["is_archived"] or (row["circle_id"] is not None and row["circle_id"] != circle_id):
+        raise BadRequest("Категория не найдена", code="category_invalid")
+
+
+# --- presentation ------------------------------------------------------------
+
+
+def _can_edit(m: Membership, row: dict[str, Any]) -> bool:
+    if row["status"] in ("purchased", "cancelled"):
+        return False
+    if row["status"] == "assigned" and row["assignee_id"] != m.user_id:
+        return m.is_manager
+    return row["created_by"] == m.user_id or m.is_manager
+
+
+async def items_out(conn: aiomysql.Connection, m: Membership, rows: list[dict[str, Any]]) -> list[ItemOut]:
+    people = await users_service.people(
+        conn, m.user_id, [r["created_by"] for r in rows] + [r["assignee_id"] for r in rows if r["assignee_id"]]
+    )
+    categories = await repo.categories_by_ids(conn, sorted({r["category_id"] for r in rows if r["category_id"]}))
+    return [
+        ItemOut(
+            id=r["id"],
+            title=r["title"],
+            item_type=r["item_type"],
+            quantity=r["quantity"],
+            unit=r["unit"],
+            category=category_out(categories[r["category_id"]]) if r["category_id"] in categories else None,
+            note=r["note"],
+            is_urgent=bool(r["is_urgent"]),
+            price=r["price"],
+            preferred_place=r["preferred_place"],
+            source=r["source"],
+            status=r["status"],
+            created_by=people.get(r["created_by"]),
+            assignee=people.get(r["assignee_id"]) if r["assignee_id"] else None,
+            assigned_at=r["assigned_at"],
+            carry_over_count=r["carry_over_count"],
+            purchased_at=r["purchased_at"],
+            created_at=r["created_at"],
+            can_edit=_can_edit(m, r),
+        )
+        for r in rows
+    ]
+
+
+# --- queries -----------------------------------------------------------------
+
+
+async def list_items(
+    m: Membership,
+    *,
+    statuses: list[str],
+    mine: bool,
+    item_type: str | None,
+    urgent: bool | None,
+    cursor: int | None,
+    limit: int,
+) -> tuple[list[ItemOut], int | None]:
+    async with db.connection() as conn:
+        rows = await repo.list_items(
+            conn,
+            circle_id=m.circle_id,
+            viewer_id=m.user_id,
+            statuses=statuses,
+            assignee_id=m.user_id if mine else None,
+            item_type=item_type,
+            urgent=urgent,
+            cursor=cursor,
+            limit=limit + 1,
+        )
+        next_cursor = rows[limit - 1]["id"] if len(rows) > limit else None
+        return await items_out(conn, m, rows[:limit]), next_cursor
+
+
+async def get_item(m: Membership, item_id: int) -> ItemOut:
+    async with db.connection() as conn:
+        row = await repo.get_item(conn, m.circle_id, item_id)
+        if row is None or (row["source"] == "personal" and row["created_by"] != m.user_id):
+            raise NotFound("Позиция не найдена", code="item_not_found")
+        return (await items_out(conn, m, [row]))[0]
+
+
+# --- commands ----------------------------------------------------------------
+
+
+async def create_item(m: Membership, data: dict[str, Any]) -> ItemOut:
+    personal = data.pop("personal", False)
+    async with db.transaction() as conn:
+        await validate_category(conn, m.circle_id, data.get("category_id"))
+        row_data = {**data, "circle_id": m.circle_id, "created_by": m.user_id}
+        if personal:
+            row_data |= {"source": "personal", "status": "assigned", "assignee_id": m.user_id, "assigned_at": utcnow()}
+        item_id = await repo.create_item(conn, row_data)
+        if not personal:
+            await events.publish(
+                conn,
+                events.ITEMS_CREATED,
+                circle_id=m.circle_id,
+                item_ids=[item_id],
+                user_id=m.user_id,
+                urgent=bool(data.get("is_urgent")),
+            )
+        row = await repo.get_item(conn, m.circle_id, item_id)
+        return (await items_out(conn, m, [row]))[0]
+
+
+async def update_item(m: Membership, item_id: int, fields: dict[str, Any]) -> ItemOut:
+    # These columns are NOT NULL: a null in the request means "leave as is".
+    for key in ("title", "item_type", "is_urgent"):
+        if fields.get(key, "") is None:
+            fields.pop(key)
+    async with db.transaction() as conn:
+        row = await repo.get_item(conn, m.circle_id, item_id, for_update=True)
+        if row is None or (row["source"] == "personal" and row["created_by"] != m.user_id):
+            raise NotFound("Позиция не найдена", code="item_not_found")
+        if not _can_edit(m, row):
+            raise Forbidden("Эту позицию нельзя изменить", code="item_not_editable")
+        if "category_id" in fields:
+            await validate_category(conn, m.circle_id, fields["category_id"])
+        await repo.update_item(conn, item_id, fields)
+        row = await repo.get_item(conn, m.circle_id, item_id)
+        return (await items_out(conn, m, [row]))[0]
+
+
+async def cancel_item(m: Membership, item_id: int) -> None:
+    async with db.transaction() as conn:
+        row = await repo.get_item(conn, m.circle_id, item_id, for_update=True)
+        if row is None or (row["source"] == "personal" and row["created_by"] != m.user_id):
+            raise NotFound("Позиция не найдена", code="item_not_found")
+        if row["status"] == "purchased":
+            raise Conflict("Купленную позицию нельзя удалить", code="item_purchased")
+        if row["created_by"] != m.user_id and not m.is_manager:
+            raise Forbidden("Удалить может автор или владелец круга", code="item_not_yours")
+        await repo.set_cancelled(conn, [item_id])
+
+
+async def claim(m: Membership, item_ids: list[int] | None) -> ClaimOut:
+    """Atomically take open items into work.
+
+    Rows are locked with SELECT ... FOR UPDATE, so when two people tap «Взять»
+    at the same moment exactly one of them gets each item; the other receives it
+    in ``unavailable`` together with who took it.
+    """
+    async with db.transaction() as conn:
+        if item_ids is None:
+            locked = await repo.lock_open_items(conn, m.circle_id)
+            requested = [r["id"] for r in locked]
+        else:
+            locked = await repo.lock_items(conn, m.circle_id, item_ids)
+            requested = item_ids
+        by_id = {r["id"]: r for r in locked}
+
+        claimable: list[int] = []
+        unavailable: list[dict[str, Any]] = []
+        for item_id in requested:
+            row = by_id.get(item_id)
+            if row is None or (row["source"] == "personal" and row["created_by"] != m.user_id):
+                unavailable.append({"id": item_id, "reason": "not_found"})
+            elif row["status"] == "open":
+                claimable.append(item_id)
+            elif row["status"] == "assigned" and row["assignee_id"] == m.user_id:
+                claimable.append(item_id)  # already mine: idempotent
+            elif row["status"] == "assigned":
+                unavailable.append({"id": item_id, "reason": "already_taken", "assignee_id": row["assignee_id"]})
+            else:
+                unavailable.append({"id": item_id, "reason": row["status"]})
+
+        newly = [i for i in claimable if by_id[i]["status"] == "open"]
+        if newly:
+            await repo.assign(conn, newly, m.user_id)
+            await events.publish(conn, events.ITEMS_CLAIMED, circle_id=m.circle_id, item_ids=newly, user_id=m.user_id)
+
+        people = await users_service.people(
+            conn, m.user_id, [u["assignee_id"] for u in unavailable if u.get("assignee_id")]
+        )
+        claimed_rows = await repo.get_items(conn, claimable)
+        return ClaimOut(
+            claimed=await items_out(conn, m, claimed_rows),
+            unavailable=[
+                UnavailableItem(id=u["id"], reason=u["reason"], assignee=people.get(u.get("assignee_id")))
+                for u in unavailable
+            ],
+        )
+
+
+async def release(m: Membership, item_ids: list[int]) -> list[ItemOut]:
+    """«Вернуть в общий список»: give up items early without buying them."""
+    async with db.transaction() as conn:
+        locked = await repo.lock_items(conn, m.circle_id, item_ids)
+        mine = [r["id"] for r in locked if r["status"] == "assigned" and r["assignee_id"] == m.user_id]
+        if len(mine) != len(item_ids):
+            raise Conflict("Можно вернуть только свои позиции в работе", code="items_not_yours")
+        await repo.return_to_pool(conn, mine, carry_over=False)
+        return await items_out(conn, m, await repo.get_items(conn, mine))
+
+
+# --- public interface for the expenses module -------------------------------
+
+
+async def lock_my_assigned(conn: aiomysql.Connection, circle_id: int, user_id: int) -> list[dict[str, Any]]:
+    return await repo.lock_assigned_to(conn, circle_id, user_id)
+
+
+async def mark_purchased(conn: aiomysql.Connection, prices: list[tuple[int, Decimal | None]], user_id: int) -> None:
+    await repo.mark_purchased(conn, prices, user_id)
+
+
+async def return_unbought(conn: aiomysql.Connection, item_ids: list[int]) -> None:
+    """Checkout: unbought shared items go back to the pool with carry_over_count + 1."""
+    await repo.return_to_pool(conn, item_ids, carry_over=True)
+
+
+async def create_unplanned(conn: aiomysql.Connection, circle_id: int, user_id: int, data: dict[str, Any]) -> int:
+    await validate_category(conn, circle_id, data.get("category_id"))
+    return await repo.create_item(
+        conn,
+        {
+            **data,
+            "circle_id": circle_id,
+            "created_by": user_id,
+            "assignee_id": user_id,
+            "source": "unplanned",
+            "status": "purchased",
+        },
+    )
+
+
+get_items_by_ids = repo.get_items
+
+# Raw category access for the platform admin module.
+category_rows = repo.list_categories
+get_category_row = repo.get_category
+create_category_row = repo.create_category
+update_category_row = repo.update_category
+categories_by_ids = repo.categories_by_ids
+
+
+async def revert_purchase(conn: aiomysql.Connection, item_ids: list[int]) -> None:
+    """An expense was deleted: its items become open requests again, unplanned ones disappear."""
+    await repo.revert_purchased(conn, item_ids)
+
+
+async def admin_delete_item(conn: aiomysql.Connection, item_id: int) -> None:
+    if not await repo.delete_item(conn, item_id):
+        raise NotFound("Позиция не найдена", code="item_not_found")
+
+
+# --- event handlers ----------------------------------------------------------
+
+
+@events.subscribe(events.MEMBER_REMOVED)
+async def _on_member_removed(conn: aiomysql.Connection, *, circle_id: int, user_id: int, reason: str) -> None:
+    """A member left, was removed or blocked: shared items they held go back to everyone."""
+    shared = await repo.shared_assigned_ids(conn, circle_id, user_id)
+    await repo.return_to_pool(conn, shared, carry_over=False)
+    if reason in ("left", "removed"):
+        # Their personal wishes have no owner in this circle any more.
+        await repo.set_cancelled(conn, await repo.personal_assigned_ids(conn, circle_id, user_id))
