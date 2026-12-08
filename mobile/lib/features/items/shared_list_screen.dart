@@ -52,8 +52,8 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
 
   Future<void> _itemActions(Circle circle, Item item) async {
     if (!item.canEdit) return;
-    final action = await showModalBottomSheet<String>(
-      context: context,
+    final action = await showMenuSheet<String>(
+      context,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -84,8 +84,8 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
 
   Future<void> _addMenu(Circle circle) async {
     final c = context.colors;
-    final choice = await showModalBottomSheet<String>(
-      context: context,
+    final choice = await showMenuSheet<String>(
+      context,
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),

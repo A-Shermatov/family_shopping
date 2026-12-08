@@ -25,6 +25,11 @@ class ItemsRepository {
 
   Future<Item> create(int circleId, Json body) async => Item.fromJson(await _api.post<Json>('/circles/$circleId/items', body));
 
+  /// Several items in one request (one transaction, one push).
+  Future<List<Item>> createBatch(int circleId, List<Json> items) async => [
+        for (final j in await _api.post<List<dynamic>>('/circles/$circleId/items/batch', {'items': items})) Item.fromJson(j as Json),
+      ];
+
   Future<Item> update(int circleId, int itemId, Json body) async =>
       Item.fromJson(await _api.patch<Json>('/circles/$circleId/items/$itemId', body));
 

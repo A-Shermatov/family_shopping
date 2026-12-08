@@ -69,3 +69,13 @@ String formatMonth(DateTime d) {
   final s = DateFormat('LLLL y', 'ru').format(d);
   return s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 }
+
+/// Russian plural form: plural(5, 'позиция', 'позиции', 'позиций') -> 'позиций'.
+String plural(int n, String one, String few, String many) {
+  final m100 = n % 100;
+  final m10 = n % 10;
+  if (m100 >= 11 && m100 <= 14) return many;
+  if (m10 == 1) return one;
+  if (m10 >= 2 && m10 <= 4) return few;
+  return many;
+}

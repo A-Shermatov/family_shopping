@@ -55,6 +55,11 @@ class CirclesRepository {
         await _api.post<Json>('/circles/$circleId/invites', {'expires_in_hours': hours, if (maxUses != null) 'max_uses': maxUses}),
       );
 
+  Future<List<Invite>> invites(int circleId) async =>
+      [for (final j in await _api.get<List<dynamic>>('/circles/$circleId/invites')) Invite.fromJson(j as Json)];
+
+  Future<void> revokeInvite(int circleId, int inviteId) => _api.delete<Json>('/circles/$circleId/invites/$inviteId');
+
   Future<List<JoinRequest>> joinRequests(int circleId) async =>
       [for (final j in await _api.get<List<dynamic>>('/circles/$circleId/join-requests')) JoinRequest.fromJson(j as Json)];
 
@@ -107,6 +112,17 @@ Circle? _lastCircle;
 final membersProvider = FutureProvider.autoDispose.family<List<Member>, int>(
   (ref, circleId) => ref.watch(circlesRepositoryProvider).members(circleId),
 );
+
+/// My newest still-valid invite in this circle (loaded from the server, so it
+/// survives restarts and follows the selected circle).
+final myInviteProvider = FutureProvider.autoDispose.family<Invite?, int>((ref, circleId) async {
+  final me = await ref.watch(authControllerProvider.future);
+  final invites = await ref.watch(circlesRepositoryProvider).invites(circleId);
+  for (final i in invites) {
+    if (i.createdById == me?.id) return i;
+  }
+  return null;
+});
 
 final joinRequestsProvider = FutureProvider.autoDispose.family<List<JoinRequest>, int>(
   (ref, circleId) => ref.watch(circlesRepositoryProvider).joinRequests(circleId),

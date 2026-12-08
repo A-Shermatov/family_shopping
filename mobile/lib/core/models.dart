@@ -115,7 +115,15 @@ class Member {
 }
 
 class Invite {
-  const Invite({required this.id, required this.code, required this.link, required this.expiresAt, this.maxUses, required this.usesCount});
+  const Invite({
+    required this.id,
+    required this.code,
+    required this.link,
+    required this.expiresAt,
+    this.maxUses,
+    required this.usesCount,
+    required this.createdById,
+  });
 
   final int id;
   final String code;
@@ -123,6 +131,7 @@ class Invite {
   final DateTime expiresAt;
   final int? maxUses;
   final int usesCount;
+  final int createdById;
 
   factory Invite.fromJson(Json j) => Invite(
         id: j['id'] as int,
@@ -131,6 +140,7 @@ class Invite {
         expiresAt: parseDate(j['expires_at'])!,
         maxUses: j['max_uses'] as int?,
         usesCount: j['uses_count'] as int,
+        createdById: (j['created_by'] as Json)['id'] as int,
       );
 }
 
@@ -199,6 +209,7 @@ class Item {
     this.category,
     this.note,
     this.price,
+    this.unitPrice,
     this.preferredPlace,
     this.createdBy,
     this.assignee,
@@ -213,6 +224,9 @@ class Item {
   final String? note;
   final bool isUrgent;
   final String? price;
+
+  /// Set when the price was entered per unit; [price] is then quantity × unitPrice.
+  final String? unitPrice;
   final String? preferredPlace;
   final String source;
   final String status;
@@ -224,6 +238,14 @@ class Item {
 
   bool get isService => itemType == 'service';
   bool get isPersonal => source == 'personal';
+
+  /// «2 × 12,50» when the price was entered per unit and there is more than one unit.
+  String? get priceBreakdown {
+    if (unitPrice == null) return null;
+    final q = parseMoney(quantity) ?? 1;
+    if (q == 1) return null;
+    return '${formatQuantity(quantity)} × ${formatMoney(unitPrice, compact: true)}';
+  }
 
   String get amountText {
     final q = formatQuantity(quantity);
@@ -241,6 +263,7 @@ class Item {
         note: j['note'] as String?,
         isUrgent: j['is_urgent'] as bool,
         price: j['price'] as String?,
+        unitPrice: j['unit_price'] as String?,
         preferredPlace: j['preferred_place'] as String?,
         source: j['source'] as String,
         status: j['status'] as String,

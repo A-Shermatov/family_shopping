@@ -291,10 +291,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         label: 'Категория',
                         value: categories.where((x) => x.id == _categoryId).map((x) => x.name).firstOrNull ?? 'Не выбрана',
                         onTap: () async {
-                          final id = await showModalBottomSheet<int>(
-                            context: context,
-                            builder: (ctx) => ListView(
-                              shrinkWrap: true,
+                          final id = await showMenuSheet<int>(
+      context,
+                            builder: (ctx) => Column(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 for (final cat in categories)
                                   ListTile(title: Text(cat.name), onTap: () => Navigator.pop(ctx, cat.id)),

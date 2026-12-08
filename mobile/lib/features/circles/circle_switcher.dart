@@ -8,8 +8,8 @@ import 'circles_data.dart';
 
 /// Bottom sheet to switch between circles or add another one.
 Future<void> showCircleSwitcher(BuildContext context) {
-  return showModalBottomSheet<void>(
-    context: context,
+  return showMenuSheet<void>(
+      context,
     builder: (ctx) => Consumer(
       builder: (ctx, ref, _) {
         final c = ctx.colors;

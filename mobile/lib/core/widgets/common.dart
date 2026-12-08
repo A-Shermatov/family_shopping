@@ -275,6 +275,23 @@ class _BusyButtonState extends State<BusyButton> {
   }
 }
 
+/// Bottom sheet for menus and pickers: never taller than the screen, scrolls
+/// when it has many rows, and keeps clear of the system navigation bar.
+Future<T?> showMenuSheet<T>(BuildContext context, {required WidgetBuilder builder}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
+    builder: (ctx) => SingleChildScrollView(
+      child: SafeArea(
+        top: false,
+        child: Padding(padding: const EdgeInsets.only(bottom: 8), child: builder(ctx)),
+      ),
+    ),
+  );
+}
+
 /// Bottom-sheet scaffold with a title row and close button.
 Future<T?> showAppSheet<T>(BuildContext context, {required String title, required Widget Function(BuildContext) builder}) {
   return showModalBottomSheet<T>(
@@ -284,7 +301,7 @@ Future<T?> showAppSheet<T>(BuildContext context, {required String title, require
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(ctx).viewPadding.bottom),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

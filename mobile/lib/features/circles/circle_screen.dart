@@ -23,13 +23,24 @@ class CircleScreen extends ConsumerStatefulWidget {
 }
 
 class _CircleScreenState extends ConsumerState<CircleScreen> {
-  Invite? _invite;
+  bool _inviteBusy = false;
 
   CirclesRepository get _repo => ref.read(circlesRepositoryProvider);
 
-  Future<void> _createInvite(Circle circle) async {
-    final invite = await _repo.createInvite(circle.id);
-    setState(() => _invite = invite);
+  /// Creates a fresh code; the previous one (if any) stops working.
+  Future<void> _newInvite(Circle circle, Invite? old) async {
+    if (_inviteBusy) return;
+    setState(() => _inviteBusy = true);
+    try {
+      if (old != null) await _repo.revokeInvite(circle.id, old.id);
+      await _repo.createInvite(circle.id);
+      ref.invalidate(myInviteProvider(circle.id));
+      if (old != null) showMessage('Новый код создан, старый больше не действует');
+    } catch (e) {
+      showError(e);
+    } finally {
+      if (mounted) setState(() => _inviteBusy = false);
+    }
   }
 
   void _refresh(Circle circle) {
@@ -49,8 +60,8 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
 
   Future<void> _memberActions(Circle circle, Member m) async {
     final c = context.colors;
-    final action = await showModalBottomSheet<String>(
-      context: context,
+    final action = await showMenuSheet<String>(
+      context,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -146,7 +157,8 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
     final me = ref.watch(authControllerProvider).valueOrNull;
     final membersAsync = ref.watch(membersProvider(circle.id));
     final pending = circle.canManageRequests ? ref.watch(joinRequestsProvider(circle.id)).valueOrNull?.length ?? 0 : 0;
-    final invite = _invite;
+    final inviteAsync = ref.watch(myInviteProvider(circle.id));
+    final invite = inviteAsync.valueOrNull;
 
     return Scaffold(
       body: SafeArea(
@@ -155,6 +167,7 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
           onRefresh: () async {
             _refresh(circle);
             ref.invalidate(joinRequestsProvider(circle.id));
+            ref.invalidate(myInviteProvider(circle.id));
           },
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 120),
@@ -189,7 +202,10 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                       children: [
                         Expanded(child: Text('Пригласить в круг', style: TextStyle(color: c.heroFg, fontWeight: FontWeight.w800, fontSize: 15))),
                         if (invite != null)
-                          Text('до ${formatDay(invite.expiresAt)}', style: TextStyle(color: c.heroMuted, fontWeight: FontWeight.w700, fontSize: 12)),
+                          Text(
+                            'до ${formatDay(invite.expiresAt)}${invite.usesCount > 0 ? ' · вошли: ${invite.usesCount}' : ''}',
+                            style: TextStyle(color: c.heroMuted, fontWeight: FontWeight.w700, fontSize: 12),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -198,10 +214,12 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                       style: TextStyle(color: c.heroMuted, fontSize: 12.5),
                     ),
                     const SizedBox(height: 12),
-                    if (invite == null)
+                    if (inviteAsync.isLoading && invite == null)
+                      const SizedBox(height: 52, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
+                    else if (invite == null)
                       FilledButton(
                         style: FilledButton.styleFrom(backgroundColor: c.heroFg, foregroundColor: c.hero, minimumSize: const Size.fromHeight(48)),
-                        onPressed: () => _createInvite(circle).catchError(showError),
+                        onPressed: _inviteBusy ? null : () => _newInvite(circle, null),
                         child: const Text('Создать приглашение'),
                       )
                     else
@@ -234,6 +252,16 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                             icon: const Icon(Icons.ios_share_rounded),
                           ),
                         ],
+                      ),
+                    if (invite != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(foregroundColor: c.heroFg, padding: const EdgeInsets.only(top: 8)),
+                          onPressed: _inviteBusy ? null : () => _newInvite(circle, invite),
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Новый код'),
+                        ),
                       ),
                   ],
                 ),

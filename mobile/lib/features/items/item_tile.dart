@@ -104,13 +104,21 @@ class ItemTile extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               trailing ??
-                  Text(
-                    item.price == null ? 'цена?' : '${formatMoney(item.price, compact: true)} ${currencyLabel(currency)}',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                      color: item.price == null || dimmed ? c.muted : c.text,
-                    ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        item.price == null ? 'цена?' : '${formatMoney(item.price, compact: true)} ${currencyLabel(currency)}',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: item.price == null || dimmed ? c.muted : c.text,
+                        ),
+                      ),
+                      if (item.priceBreakdown != null)
+                        Text(item.priceBreakdown!, style: TextStyle(fontSize: 11, color: c.muted, fontWeight: FontWeight.w600)),
+                    ],
                   ),
             ],
           ),
