@@ -179,3 +179,54 @@ async def test_urgent_item_queues_push_for_others(make_user):
         rows = await fetch_all(conn, "SELECT user_id, kind, body FROM notification_outbox WHERE kind = 'item_urgent'")
     assert [r["user_id"] for r in rows] == [member.id]
     assert rows[0]["body"].startswith("Мамочка")
+
+
+async def test_batch_add_and_unit_price(make_user):
+    owner = await make_user("Мама")
+    member = await make_user("Брат")
+    circle_id = await circle_with_members(owner, member)
+    r = await owner.post(
+        f"/circles/{circle_id}/items/batch",
+        json={
+            "items": [
+                {"title": "Молоко", "quantity": "2", "unit": "л", "unit_price": "12.50"},
+                {"title": "Хлеб", "price": "8.00"},
+                {"title": "Лекарство", "is_urgent": True},
+                {"title": "Кофе", "personal": True},
+            ]
+        },
+    )
+    assert r.status_code == 201, r.text
+    items = {i["title"]: i for i in r.json()}
+    assert items["Молоко"]["price"] == "25.00"
+    assert items["Молоко"]["unit_price"] == "12.50"
+    assert items["Хлеб"]["price"] == "8.00"
+    assert items["Хлеб"]["unit_price"] is None
+    assert items["Кофе"]["status"] == "assigned"
+
+    # One urgent push for the batch, naming only the urgent item.
+    async with db.connection() as conn:
+        rows = await fetch_all(conn, "SELECT user_id, body FROM notification_outbox WHERE kind = 'item_urgent'")
+    assert [r["user_id"] for r in rows] == [member.id]
+    assert "Лекарство" in rows[0]["body"] and "Молоко" not in rows[0]["body"]
+
+    # Changing the quantity keeps price = quantity × unit price.
+    milk = items["Молоко"]
+    r = await owner.patch(f"/circles/{circle_id}/items/{milk['id']}", json={"quantity": "3"})
+    assert r.json()["price"] == "37.50"
+    # A total typed by hand replaces the per-unit price.
+    r = await owner.patch(f"/circles/{circle_id}/items/{milk['id']}", json={"price": "40"})
+    assert r.json()["price"] == "40.00"
+    assert r.json()["unit_price"] is None
+
+
+async def test_batch_is_all_or_nothing(make_user):
+    owner = await make_user()
+    circle_id = await circle_with_members(owner)
+    r = await owner.post(
+        f"/circles/{circle_id}/items/batch",
+        json={"items": [{"title": "Соль"}, {"title": "Сахар", "category_id": 999999}]},
+    )
+    assert r.status_code == 400
+    r = await owner.get(f"/circles/{circle_id}/items")
+    assert r.json()["items"] == []

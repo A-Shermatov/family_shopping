@@ -35,9 +35,18 @@ class ItemCreateIn(ApiModel):
     category_id: int | None = None
     note: str | None = Field(default=None, max_length=500)
     is_urgent: bool = False
-    price: Money | None = None
+    price: Money | None = Field(default=None, description="Сумма за всю позицию")
+    unit_price: Money | None = Field(
+        default=None, description="Цена за единицу; если указана, сумма = количество × цена за единицу"
+    )
     preferred_place: str | None = Field(default=None, max_length=120)
     personal: bool = Field(default=False, description="True — «себе в список»: сразу в моём списке, купить самому")
+
+
+class ItemBatchIn(ApiModel):
+    """Several items at once («добавить списком»)."""
+
+    items: list[ItemCreateIn] = Field(min_length=1, max_length=50)
 
 
 class ItemUpdateIn(ApiModel):
@@ -49,6 +58,7 @@ class ItemUpdateIn(ApiModel):
     note: str | None = Field(default=None, max_length=500)
     is_urgent: bool | None = None
     price: Money | None = None
+    unit_price: Money | None = None
     preferred_place: str | None = Field(default=None, max_length=120)
 
 
@@ -62,6 +72,7 @@ class ItemOut(ApiModel):
     note: str | None
     is_urgent: bool
     price: Money | None
+    unit_price: Money | None
     preferred_place: str | None
     source: ItemSource
     status: ItemStatus

@@ -65,8 +65,8 @@ async def categories_by_ids(conn: aiomysql.Connection, ids: list[int]) -> dict[i
 # --- items -------------------------------------------------------------------
 
 ITEM_COLUMNS = (
-    "id, circle_id, title, item_type, quantity, unit, category_id, note, is_urgent, price, preferred_place, "
-    "source, status, created_by, assignee_id, assigned_at, carry_over_count, purchased_at, created_at"
+    "id, circle_id, title, item_type, quantity, unit, category_id, note, is_urgent, price, unit_price, "
+    "preferred_place, source, status, created_by, assignee_id, assigned_at, carry_over_count, purchased_at, created_at"
 )
 
 
@@ -144,6 +144,7 @@ async def update_item(conn: aiomysql.Connection, item_id: int, fields: dict[str,
         "note",
         "is_urgent",
         "price",
+        "unit_price",
         "preferred_place",
     }
     cols = [k for k in fields if k in allowed]
@@ -207,8 +208,8 @@ async def mark_purchased(conn: aiomysql.Connection, prices: list[tuple[int, Deci
     await execute_many(
         conn,
         "UPDATE items SET status = 'purchased', purchased_at = NOW(6), assignee_id = %s, "
-        "price = COALESCE(%s, price) WHERE id = %s",
-        [(user_id, price, item_id) for item_id, price in prices],
+        "price = COALESCE(%s, price), unit_price = IF(%s IS NULL, unit_price, NULL) WHERE id = %s",
+        [(user_id, price, price, item_id) for item_id, price in prices],
     )
 
 

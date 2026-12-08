@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import aiomysql
@@ -81,6 +81,7 @@ async def items_out(conn: aiomysql.Connection, m: Membership, rows: list[dict[st
             note=r["note"],
             is_urgent=bool(r["is_urgent"]),
             price=r["price"],
+            unit_price=r["unit_price"],
             preferred_place=r["preferred_place"],
             source=r["source"],
             status=r["status"],
@@ -136,25 +137,49 @@ async def get_item(m: Membership, item_id: int) -> ItemOut:
 # --- commands ----------------------------------------------------------------
 
 
-async def create_item(m: Membership, data: dict[str, Any]) -> ItemOut:
+CENT = Decimal("0.01")
+
+
+def _line_price(unit_price: Decimal | None, quantity: Decimal | None) -> Decimal | None:
+    """Total for the line from a per-unit price: quantity × unit price (one unit if no quantity)."""
+    if unit_price is None:
+        return None
+    return (unit_price * (quantity or Decimal(1))).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+async def _insert_item(conn: aiomysql.Connection, m: Membership, data: dict[str, Any]) -> tuple[int, bool]:
+    data = dict(data)
     personal = data.pop("personal", False)
+    if data.get("unit_price") is not None:
+        data["price"] = _line_price(data["unit_price"], data.get("quantity"))
+    await validate_category(conn, m.circle_id, data.get("category_id"))
+    row_data = {**data, "circle_id": m.circle_id, "created_by": m.user_id}
+    if personal:
+        row_data |= {"source": "personal", "status": "assigned", "assignee_id": m.user_id, "assigned_at": utcnow()}
+    return await repo.create_item(conn, row_data), personal
+
+
+async def create_items(m: Membership, items: list[dict[str, Any]]) -> list[ItemOut]:
+    """Add one or many items in a single transaction (one push for the whole batch)."""
     async with db.transaction() as conn:
-        await validate_category(conn, m.circle_id, data.get("category_id"))
-        row_data = {**data, "circle_id": m.circle_id, "created_by": m.user_id}
-        if personal:
-            row_data |= {"source": "personal", "status": "assigned", "assignee_id": m.user_id, "assigned_at": utcnow()}
-        item_id = await repo.create_item(conn, row_data)
-        if not personal:
+        created: list[int] = []
+        shared: list[int] = []
+        urgent = False
+        for data in items:
+            item_id, personal = await _insert_item(conn, m, data)
+            created.append(item_id)
+            if not personal:
+                shared.append(item_id)
+                urgent = urgent or bool(data.get("is_urgent"))
+        if shared:
             await events.publish(
-                conn,
-                events.ITEMS_CREATED,
-                circle_id=m.circle_id,
-                item_ids=[item_id],
-                user_id=m.user_id,
-                urgent=bool(data.get("is_urgent")),
+                conn, events.ITEMS_CREATED, circle_id=m.circle_id, item_ids=shared, user_id=m.user_id, urgent=urgent
             )
-        row = await repo.get_item(conn, m.circle_id, item_id)
-        return (await items_out(conn, m, [row]))[0]
+        return await items_out(conn, m, await repo.get_items(conn, created))
+
+
+async def create_item(m: Membership, data: dict[str, Any]) -> ItemOut:
+    return (await create_items(m, [data]))[0]
 
 
 async def update_item(m: Membership, item_id: int, fields: dict[str, Any]) -> ItemOut:
@@ -170,6 +195,13 @@ async def update_item(m: Membership, item_id: int, fields: dict[str, Any]) -> It
             raise Forbidden("Эту позицию нельзя изменить", code="item_not_editable")
         if "category_id" in fields:
             await validate_category(conn, m.circle_id, fields["category_id"])
+        # Keep price = quantity × unit price when either side changes.
+        unit_price = fields["unit_price"] if "unit_price" in fields else row["unit_price"]
+        if unit_price is not None and ("unit_price" in fields or "quantity" in fields):
+            quantity = fields["quantity"] if "quantity" in fields else row["quantity"]
+            fields["price"] = _line_price(unit_price, quantity)
+        elif "price" in fields and "unit_price" not in fields:
+            fields["unit_price"] = None  # a total typed by hand replaces the per-unit price
         await repo.update_item(conn, item_id, fields)
         row = await repo.get_item(conn, m.circle_id, item_id)
         return (await items_out(conn, m, [row]))[0]

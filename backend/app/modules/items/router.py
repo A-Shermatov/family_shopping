@@ -9,6 +9,7 @@ from app.modules.items.schemas import (
     CategoryIn,
     CategoryOut,
     ClaimOut,
+    ItemBatchIn,
     ItemCreateIn,
     ItemIdsIn,
     ItemOut,
@@ -57,6 +58,12 @@ async def list_items(
 @router.post("/items", response_model=ItemOut, status_code=status.HTTP_201_CREATED)
 async def create_item(body: ItemCreateIn, m: Member) -> ItemOut:
     return await service.create_item(m, body.model_dump())
+
+
+@router.post("/items/batch", response_model=list[ItemOut], status_code=status.HTTP_201_CREATED)
+async def create_items(body: ItemBatchIn, m: Member) -> list[ItemOut]:
+    """Add several items at once — one transaction, one push for urgent ones."""
+    return await service.create_items(m, [i.model_dump() for i in body.items])
 
 
 @router.get("/items/{item_id}", response_model=ItemOut)

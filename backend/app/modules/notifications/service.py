@@ -95,7 +95,9 @@ async def _on_items_created(
     if not urgent:
         return
     circle = await circles_service.get_circle(conn, circle_id)
-    items = await items_service.get_items_by_ids(conn, item_ids)
+    items = [i for i in await items_service.get_items_by_ids(conn, item_ids) if i["is_urgent"]]
+    if not items:
+        return
     await _notify_each(
         conn,
         await circles_service.active_member_ids(conn, circle_id),
@@ -104,7 +106,7 @@ async def _on_items_created(
         flag="urgent_items",
         title=f"Срочно · {circle['name']}",
         body_template="{name}: " + _titles(items),
-        data={"type": "item_urgent", "circle_id": circle_id, "item_id": item_ids[0]},
+        data={"type": "item_urgent", "circle_id": circle_id, "item_id": items[0]["id"]},
     )
 
 
