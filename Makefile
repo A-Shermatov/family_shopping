@@ -1,3 +1,7 @@
+# Port nginx listens on, read from .env (HTTP_PORT), 80 by default.
+PORT := $(or $(shell grep -E '^HTTP_PORT=' .env 2>/dev/null | cut -d= -f2 | tr -d '[:space:]'),80)
+URL := http://localhost$(if $(filter 80,$(PORT)),,:$(PORT))
+
 .PHONY: init up down restart logs ps create-admin make-admin test lint format backup
 
 init:          ## create .env with generated secrets (once)
@@ -5,8 +9,8 @@ init:          ## create .env with generated secrets (once)
 
 up: init       ## build and start everything: db, api, worker, admin-web, nginx
 	docker compose up -d --build --wait
-	@echo "API:     http://localhost/api/docs"
-	@echo "Админка: http://localhost/admin/"
+	@echo "API:     $(URL)/api/docs"
+	@echo "Админка: $(URL)/admin/"
 
 down:
 	docker compose down
