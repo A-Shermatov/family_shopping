@@ -110,7 +110,7 @@ class ApiClient {
     } on ApiError catch (e) {
       if (e.code == 'network' && key != null) {
         final saved = cache?.read(key);
-        if (saved is T) return saved as T;
+        if (saved is T) return saved;
       }
       rethrow;
     }
