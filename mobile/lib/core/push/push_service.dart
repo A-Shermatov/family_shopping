@@ -26,9 +26,10 @@ class PushTarget {
 /// If Firebase is not configured for the build (no google-services.json /
 /// GoogleService-Info.plist), everything here quietly does nothing.
 class PushService {
-  PushService(this._api);
+  PushService(this._client);
 
-  final ApiClient _api;
+  final ApiClient Function() _client;
+  ApiClient get _api => _client();
   bool _available = false;
   String? _token;
   StreamSubscription<String>? _tokenSub;
@@ -113,7 +114,7 @@ Future<void> _backgroundHandler(RemoteMessage message) async {
 final firebaseReadyProvider = Provider<bool>((ref) => false);
 
 final pushServiceProvider = Provider<PushService>((ref) {
-  final service = PushService(ref.watch(apiClientProvider));
+  final service = PushService(() => ref.read(apiClientProvider));
   service.start(firebaseReady: ref.watch(firebaseReadyProvider));
   ref.onDispose(service.taps.close);
   return service;

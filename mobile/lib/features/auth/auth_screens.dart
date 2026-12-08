@@ -9,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../circles/circles_data.dart';
+import '../settings/server_sheet.dart';
 import 'auth_controller.dart';
 
 class _AuthLayout extends StatelessWidget {
@@ -154,6 +155,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         Center(
           child: TextButton(onPressed: () => context.push('/auth/register'), child: const Text('Нет аккаунта? Зарегистрироваться')),
         ),
+        const SizedBox(height: 24),
+        const ServerRow(),
       ],
     );
   }

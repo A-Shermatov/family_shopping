@@ -1,4 +1,5 @@
 import 'package:family_shopping/core/models.dart';
+import 'package:family_shopping/core/providers.dart';
 import 'package:family_shopping/core/utils/format.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -95,5 +96,19 @@ void main() {
     });
     expect(r.byMember.single.label, 'Вы');
     expect(r.byCategory.single.total, '120.00');
+  });
+
+  group('server address', () {
+    test('adds https and /api/v1', () {
+      expect(ServerUrlNotifier.normalize('family.example.com'), 'https://family.example.com/api/v1');
+      expect(ServerUrlNotifier.normalize(' http://192.168.1.10/ '), 'http://192.168.1.10/api/v1');
+      expect(ServerUrlNotifier.normalize('https://a.tj/api'), 'https://a.tj/api/v1');
+      expect(ServerUrlNotifier.normalize('https://a.tj/api/v1/'), 'https://a.tj/api/v1');
+      expect(ServerUrlNotifier.normalize('http://10.0.2.2:8080'), 'http://10.0.2.2:8080/api/v1');
+    });
+
+    test('display strips the API path', () {
+      expect(ServerUrlNotifier.display('https://a.tj/api/v1'), 'https://a.tj');
+    });
   });
 }

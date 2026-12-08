@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 
-import '../config.dart';
 import '../storage/token_storage.dart';
 import 'api_error.dart';
 
@@ -11,9 +10,9 @@ import 'api_error.dart';
 /// When several requests fail with an expired token at once, only one
 /// /auth/refresh is made; the others wait for it and are then retried.
 class ApiClient {
-  ApiClient(this._tokens, {required this.onSessionExpired})
+  ApiClient(this._tokens, {required String baseUrl, required this.onSessionExpired})
       : dio = Dio(BaseOptions(
-          baseUrl: AppConfig.apiBaseUrl,
+          baseUrl: baseUrl,
           connectTimeout: const Duration(seconds: 10),
           receiveTimeout: const Duration(seconds: 20),
           contentType: Headers.jsonContentType,

@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../auth/auth_controller.dart';
+import 'server_sheet.dart';
 
 final _notificationSettingsProvider = FutureProvider.autoDispose<Map<String, bool>>((ref) async {
   final r = await ref.watch(apiClientProvider).get<Json>('/me/notification-settings');
@@ -167,6 +168,17 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                 ],
               ),
+            ),
+          ),
+          const SectionLabel('Подключение'),
+          CardBox(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: ListTile(
+              leading: const Icon(Icons.dns_outlined),
+              title: const Text('Сервер', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(ServerUrlNotifier.display(ref.watch(serverUrlProvider)), style: TextStyle(color: c.muted)),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => showServerSheet(context, ref),
             ),
           ),
           const SectionLabel('Аккаунт'),
