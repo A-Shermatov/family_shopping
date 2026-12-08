@@ -7,7 +7,7 @@
 | Часть | Статус | Технологии |
 |---|---|---|
 | `backend/` — API | ✅ этап 1 | Python 3.12, FastAPI, модульный монолит, чистый SQL (aiomysql), MySQL 8, dbmate |
-| `mobile/` — приложение | ⏳ этап 2 | Flutter (iOS/Android), Riverpod, Dio, FCM |
+| `mobile/` — приложение | ✅ этап 2 (см. mobile/README.md) | Flutter (iOS/Android), Riverpod, Dio, FCM |
 | `admin/` — веб-админка | ⏳ этап 3 | — |
 
 Макет интерфейса: https://claude.ai/artifact/KLmtNRDFjqJUFvMjPZK8kR
