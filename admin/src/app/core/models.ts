@@ -1,0 +1,131 @@
+/** Shapes returned by the backend API (/api/v1). */
+
+export interface Tokens {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+  user_id: number;
+}
+
+export interface Me {
+  id: number;
+  phone: string;
+  email: string | null;
+  name: string;
+  avatar_url: string | null;
+  theme: 'system' | 'light' | 'dark';
+  is_platform_admin: boolean;
+  created_at: string;
+}
+
+export interface ListResponse<T> {
+  items: T[];
+  total: number;
+}
+
+export interface CurrencyTotal {
+  currency: string;
+  total: string;
+  count: number;
+  circles: number;
+}
+
+export interface PlatformStats {
+  period_days: number;
+  users_total: number;
+  users_new: number;
+  users_blocked: number;
+  circles_active: number;
+  circles_new: number;
+  items_created: number;
+  items_purchased: number;
+  expenses_count: number;
+  dau: number;
+  mau: number;
+  expenses_by_currency: CurrencyTotal[];
+  registrations: { day: string; count: number }[];
+}
+
+export interface AdminUser {
+  id: number;
+  phone: string;
+  email: string | null;
+  name: string;
+  avatar_url: string | null;
+  is_platform_admin: boolean;
+  is_blocked: boolean;
+  blocked_reason: string | null;
+  last_seen_at: string | null;
+  created_at: string;
+  circles_count: number;
+}
+
+export interface AdminMembership {
+  circle_id: number;
+  name: string;
+  is_archived: boolean;
+  role: 'owner' | 'admin' | 'member';
+  can_view_reports: boolean;
+  blocked_until: string | null;
+}
+
+export interface AdminUserDetail extends AdminUser {
+  circles: AdminMembership[];
+}
+
+export interface AdminCircle {
+  id: number;
+  name: string;
+  currency: string;
+  owner_id: number;
+  is_archived: boolean;
+  members_count: number;
+  created_at: string;
+}
+
+export interface PersonRef {
+  id: number;
+  display_name: string;
+  name: string;
+  alias: string | null;
+  avatar_url: string | null;
+}
+
+export interface AdminCircleMember {
+  user_id: number;
+  role: 'owner' | 'admin' | 'member';
+  can_view_reports: boolean | number;
+  blocked_until: string | null;
+  blocked_reason: string | null;
+  joined_at: string;
+  user: PersonRef | null;
+}
+
+export interface Category {
+  id: number;
+  circle_id: number | null;
+  name: string;
+  item_type: 'product' | 'service' | 'both';
+  color: string | null;
+  icon: string | null;
+  sort_order: number;
+  is_archived: boolean | number;
+}
+
+export interface PlatformSettings {
+  max_circle_members: number;
+  max_circles_per_user: number;
+  receipts_enabled: boolean;
+  export_enabled: boolean;
+}
+
+export interface AuditEntry {
+  id: number;
+  admin_user_id: number;
+  action: string;
+  target_type: string;
+  target_id: number | null;
+  payload: Record<string, unknown> | null;
+  ip_address: string | null;
+  created_at: string;
+}

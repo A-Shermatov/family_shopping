@@ -73,6 +73,11 @@ services:
       api:
         condition: service_healthy
 
+  admin-web:
+    build:
+      context: ./admin
+    restart: unless-stopped
+
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
@@ -83,6 +88,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      admin-web:
+        condition: service_started
 
   # docker compose --profile test run --rm tests
   tests:

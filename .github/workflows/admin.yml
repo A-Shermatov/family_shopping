@@ -1,0 +1,26 @@
+name: Admin
+
+on:
+  push:
+    branches: [main]
+    paths: ["admin/**", ".github/workflows/admin.yml"]
+  pull_request:
+    paths: ["admin/**", ".github/workflows/admin.yml"]
+
+jobs:
+  angular:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Production build (strict templates)
+        run: npx ng build
+      - name: Docker image builds
+        working-directory: .
+        run: docker build -t family-admin ./admin

@@ -8,7 +8,7 @@
 |---|---|---|
 | `backend/` — API | ✅ этап 1 | Python 3.12, FastAPI, модульный монолит, чистый SQL (aiomysql), MySQL 8, dbmate |
 | `mobile/` — приложение | ✅ этап 2 (см. mobile/README.md) | Flutter (iOS/Android), Riverpod, Dio, FCM |
-| `admin/` — веб-админка | ⏳ этап 3 | — |
+| `admin/` — веб-админка | ✅ этап 3 | Angular 22, TypeScript, сигналы, zoneless |
 
 Макет интерфейса: https://claude.ai/artifact/KLmtNRDFjqJUFvMjPZK8kR
 
@@ -18,6 +18,7 @@
 cp .env.example .env        # задайте пароли и JWT_SECRET
 make up                     # db + api + worker + nginx, миграции применяются автоматически
 open http://localhost/api/docs   # Swagger (кроме APP_ENV=prod)
+open http://localhost/admin/     # админ-панель (вход — администратор платформы)
 ```
 
 SMS-коды в режиме разработки пишутся в лог: `make logs`.
