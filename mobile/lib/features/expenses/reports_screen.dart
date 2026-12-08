@@ -10,6 +10,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../circles/circles_data.dart';
+import '../family/circle_settings_sheet.dart';
+import '../family/family_data.dart';
 import '../items/items_data.dart';
 import 'expenses_data.dart';
 
@@ -68,6 +70,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         bottom: false,
         child: RefreshIndicator(
           onRefresh: () async {
+            ref.invalidate(budgetProvider(circle.id));
             ref.invalidate(reportSummaryProvider((circle.id, _range)));
             ref.invalidate(expensesListProvider((circle.id, _range)));
           },
@@ -104,6 +107,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 ),
               ),
               const SizedBox(height: 12),
+              if (circle.canViewReports) _BudgetCard(circle: circle),
               if (circle.canViewReports)
                 _Summary(circleId: circle.id, range: _range, label: _rangeLabel, cur: cur)
               else
@@ -398,6 +402,78 @@ class _Legend extends StatelessWidget {
         const SizedBox(width: 6),
         Text(text, style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 12.5)),
       ],
+    );
+  }
+}
+
+
+/// This month against the circle's budget (local month, set by the owner).
+class _BudgetCard extends ConsumerWidget {
+  const _BudgetCard({required this.circle});
+
+  final Circle circle;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final b = ref.watch(budgetProvider(circle.id)).valueOrNull;
+    final cur = currencyLabel(circle.currency);
+    if (b == null) return const SizedBox.shrink();
+    final limit = b.budgetValue;
+    if (limit == null || limit <= 0) {
+      if (!circle.isOwner) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+          onPressed: () => showCircleSettings(context, circle),
+          icon: const Icon(Icons.savings_outlined),
+          label: Text('Задать бюджет на месяц · потрачено ${formatMoney(b.spent, compact: true)} $cur'),
+        ),
+      );
+    }
+    final share = b.spentValue / limit;
+    final over = share >= 1;
+    final warn = share >= .8;
+    final left = limit - b.spentValue;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: CardBox(
+        color: over ? c.warn : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Бюджет месяца', style: TextStyle(fontWeight: FontWeight.w800, color: over ? c.warnInk : c.text)),
+                ),
+                Text(
+                  '${formatMoney(b.spent, compact: true)} / ${formatMoney(limit, compact: true)} $cur',
+                  style: TextStyle(fontWeight: FontWeight.w800, color: over ? c.warnInk : c.text),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: share.clamp(0, 1).toDouble(),
+                minHeight: 10,
+                backgroundColor: c.sunk,
+                color: over ? c.danger : (warn ? c.warnInk : c.acc),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              over
+                  ? 'Перерасход ${formatMoney(-left, compact: true)} $cur'
+                  : 'Осталось ${formatMoney(left, compact: true)} $cur · ${(share * 100).round()}%',
+              style: TextStyle(color: over ? c.warnInk : c.muted, fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

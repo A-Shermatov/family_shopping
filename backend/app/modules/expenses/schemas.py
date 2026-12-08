@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from app.core.schemas import ApiModel, Money, PositiveMoney, UtcDateTime
+from app.core.schemas import ApiModel, Money, PositiveMoney, SignedMoney, UtcDateTime
 from app.modules.items.schemas import CategoryOut
 from app.modules.users.schemas import PersonRef
 
@@ -137,7 +137,7 @@ class BudgetOut(ApiModel):
 
 class BalanceOut(ApiModel):
     user: PersonRef | None
-    amount: Money = Field(description="> 0 — ему должны, < 0 — он должен")
+    amount: SignedMoney = Field(description="> 0 — ему должны, < 0 — он должен")
 
 
 class TransferOut(ApiModel):

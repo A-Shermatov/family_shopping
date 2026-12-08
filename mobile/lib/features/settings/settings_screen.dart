@@ -181,7 +181,7 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () => showServerSheet(context, ref),
             ),
           ),
-          const SectionLabel('Аккаунт'),
+          const SectionLabel('Безопасность'),
           CardBox(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
@@ -192,13 +192,9 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () => _changePassword(context, ref),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.logout_rounded),
-                  title: const Text('Выйти', style: TextStyle(fontWeight: FontWeight.w700)),
-                  onTap: () => ref.read(authControllerProvider.notifier).logout(),
-                ),
-                ListTile(
                   leading: Icon(Icons.devices_other_rounded, color: c.danger),
                   title: Text('Выйти со всех устройств', style: TextStyle(color: c.danger, fontWeight: FontWeight.w800)),
+                  subtitle: Text('Если телефон потерян или чужой', style: TextStyle(color: c.muted, fontSize: 12.5)),
                   onTap: () async {
                     if (!await confirm(context, title: 'Выйти со всех устройств?', ok: 'Выйти', danger: true)) return;
                     try {
@@ -210,6 +206,13 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            onPressed: () => ref.read(authControllerProvider.notifier).logout(),
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text('Выйти из аккаунта'),
           ),
         ],
       ),

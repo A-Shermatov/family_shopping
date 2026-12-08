@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/offline.dart';
 import '../../core/theme/app_theme.dart';
 import '../circles/circles_data.dart';
 import '../items/items_data.dart';
@@ -17,6 +18,8 @@ class HomeShell extends ConsumerWidget {
     final c = context.colors;
     final circle = ref.watch(currentCircleProvider).valueOrNull;
     final myCount = circle == null ? 0 : (ref.watch(myItemsProvider(circle.id)).valueOrNull?.length ?? 0);
+    final online = ref.watch(onlineProvider);
+    final pending = ref.watch(pendingItemsProvider).fold<int>(0, (n, p) => n + p.items.length);
     const tabs = [
       (Icons.format_list_bulleted_rounded, 'Список'),
       (Icons.shopping_bag_outlined, 'Мой список'),
@@ -28,7 +31,33 @@ class HomeShell extends ConsumerWidget {
       extendBody: true,
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        child: Container(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!online || pending > 0)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(color: c.warn, borderRadius: BorderRadius.circular(99)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.cloud_off_rounded, size: 16, color: c.warnInk),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        online
+                            ? 'Отправляем сохранённое: $pending'
+                            : pending > 0
+                                ? 'Нет связи · ждут отправки: $pending'
+                                : 'Нет связи · показаны сохранённые данные',
+                        style: TextStyle(color: c.warnInk, fontWeight: FontWeight.w700, fontSize: 12.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Container(
           height: 70,
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
@@ -50,6 +79,8 @@ class HomeShell extends ConsumerWidget {
                 ),
             ],
           ),
+        ),
+          ],
         ),
       ),
     );

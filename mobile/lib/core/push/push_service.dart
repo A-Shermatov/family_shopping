@@ -37,6 +37,9 @@ class PushService {
   /// Taps on notifications; the router listens and navigates.
   final taps = StreamController<PushTarget>.broadcast();
 
+  /// A push arrived while the app is open: data probably changed, sync now.
+  final foreground = StreamController<void>.broadcast();
+
   static Future<bool> initFirebase() async {
     try {
       await Firebase.initializeApp();
@@ -54,6 +57,7 @@ class PushService {
     final messaging = FirebaseMessaging.instance;
 
     FirebaseMessaging.onMessage.listen((message) {
+      foreground.add(null);
       final n = message.notification;
       if (n != null) showMessage([n.title, n.body].whereType<String>().join(': '));
     });

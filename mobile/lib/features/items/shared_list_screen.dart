@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/models.dart';
+import '../../core/offline.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
@@ -27,6 +28,9 @@ class SharedListScreen extends ConsumerStatefulWidget {
 class _SharedListScreenState extends ConsumerState<SharedListScreen> {
   final Set<int> _selected = {};
   _Filter _filter = _Filter.all;
+
+  /// Group the list by «где купить» so each shop is one stop.
+  bool _byPlace = false;
 
   bool _matches(Item i) => switch (_filter) {
         _Filter.all => true,
@@ -150,10 +154,41 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
             );
   }
 
+  Widget _openTile(Circle circle, Item item) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: ItemTile(
+          item: item,
+          currency: circle.currency,
+          selected: _selected.contains(item.id),
+          onTap: () => setState(() => _selected.contains(item.id) ? _selected.remove(item.id) : _selected.add(item.id)),
+          onLongPress: () => _itemActions(circle, item),
+        ),
+      );
+
+  /// Shops in alphabetical order, «Где угодно» last.
+  List<(String, List<Item>)> _groupByPlace(List<Item> items) {
+    const anywhere = 'Где угодно';
+    final groups = <String, List<Item>>{};
+    final names = <String, String>{};
+    for (final i in items) {
+      final place = i.preferredPlace?.trim();
+      final key = place == null || place.isEmpty ? '' : place.toLowerCase();
+      names.putIfAbsent(key, () => key.isEmpty ? anywhere : place!);
+      groups.putIfAbsent(key, () => []).add(i);
+    }
+    final keys = groups.keys.toList()
+      ..sort((a, b) => a.isEmpty ? 1 : (b.isEmpty ? -1 : a.compareTo(b)));
+    return [for (final k in keys) (names[k]!, groups[k]!)];
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final circle = ref.watch(circleProvider);
+    final pending = [
+      for (final p in ref.watch(pendingItemsProvider))
+        if (p.circleId == circle.id) ...p.items,
+    ];
     final me = ref.watch(authControllerProvider).valueOrNull;
     final itemsAsync = ref.watch(sharedItemsProvider(circle.id));
     final items = itemsAsync.valueOrNull ?? const <Item>[];
@@ -241,6 +276,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoicePill(label: label, selected: _filter == f, onTap: () => setState(() => _filter = f)),
                       ),
+                    ChoicePill(label: 'По магазинам', selected: _byPlace, onTap: () => setState(() => _byPlace = !_byPlace)),
                   ],
                 ),
               ),
@@ -265,20 +301,43 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
                           child: Text(allSelected ? 'Снять выбор' : 'Взять все'),
                         ),
                 ),
-                if (shown.isEmpty)
-                  const EmptyView(icon: Icons.check_circle_outline_rounded, title: 'Всё куплено', subtitle: 'Нажмите «+», чтобы добавить заявку')
-                else
-                  for (final item in shown)
+                if (pending.isNotEmpty) ...[
+                  for (final p in pending)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: ItemTile(
-                        item: item,
-                        currency: circle.currency,
-                        selected: _selected.contains(item.id),
-                        onTap: () => setState(() => _selected.contains(item.id) ? _selected.remove(item.id) : _selected.add(item.id)),
-                        onLongPress: () => _itemActions(circle, item),
+                      child: CardBox(
+                        color: c.sunk,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        child: Row(
+                          children: [
+                            Icon(Icons.cloud_upload_outlined, color: c.muted, size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(child: Text(p['title'] as String, style: const TextStyle(fontWeight: FontWeight.w700))),
+                            Text('ждёт связи', style: TextStyle(color: c.muted, fontSize: 12)),
+                          ],
+                        ),
                       ),
                     ),
+                ],
+                if (shown.isEmpty && pending.isEmpty)
+                  const EmptyView(icon: Icons.check_circle_outline_rounded, title: 'Всё куплено', subtitle: 'Нажмите «+», чтобы добавить заявку')
+                else if (_byPlace)
+                  for (final group in _groupByPlace(shown)) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
+                      child: Row(
+                        children: [
+                          Icon(Icons.storefront_outlined, size: 16, color: c.muted),
+                          const SizedBox(width: 6),
+                          Expanded(child: Text(group.$1, style: const TextStyle(fontWeight: FontWeight.w800))),
+                          Text('${group.$2.length}', style: TextStyle(color: c.muted, fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+                    for (final item in group.$2) _openTile(circle, item),
+                  ]
+                else
+                  for (final item in shown) _openTile(circle, item),
                 if (taken.isNotEmpty) ...[
                   const SectionLabel('Уже взяли'),
                   for (final item in taken)

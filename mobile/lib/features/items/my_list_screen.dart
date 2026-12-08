@@ -74,16 +74,18 @@ class MyListScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(child: _Stat(value: '${all.length}', label: 'позиций')),
-                      const SizedBox(width: 8),
-                      Expanded(child: _Stat(value: '≈ ${formatMoney(sum, compact: true)}', label: '${currencyLabel(circle.currency)} по ценам')),
-                      const SizedBox(width: 8),
-                      Expanded(child: _Stat(value: '$urgent', label: 'срочных', warn: urgent > 0)),
-                    ],
-                  ),
+                  if (all.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        [
+                          '${all.length} ${plural(all.length, 'позиция', 'позиции', 'позиций')}',
+                          if (urgent > 0) '$urgent срочно',
+                        ].join(' · '),
+                        style: TextStyle(color: urgent > 0 ? c.warnInk : c.muted, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  const SizedBox(height: 6),
                   if (async.hasError && items.isEmpty)
                     ErrorView(error: async.error!, onRetry: () => ref.invalidate(myItemsProvider(circle.id)))
                   else if (async.isLoading && items.isEmpty)
@@ -139,39 +141,17 @@ class MyListScreen extends ConsumerWidget {
               child: FilledButton.icon(
                 onPressed: () => context.push('/checkout'),
                 icon: const Icon(Icons.check_rounded),
-                label: Text(all.isEmpty ? 'Купил без заявки — внести расход' : 'Я купил — оформить расход'),
+                label: Text(
+                  all.isEmpty
+                      ? 'Купил без заявки — внести расход'
+                      : sum > 0
+                          ? 'Я купил — оформить · ≈ ${formatMoney(sum, compact: true)} ${currencyLabel(circle.currency)}'
+                          : 'Я купил — оформить расход',
+                ),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label, this.warn = false});
-
-  final String value;
-  final String label;
-  final bool warn;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return CardBox(
-      color: warn ? c.warn : null,
-      radius: 18,
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: warn ? c.warnInk : c.text)),
-          ),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: warn ? c.warnInk : c.muted, fontWeight: FontWeight.w600)),
-        ],
       ),
     );
   }

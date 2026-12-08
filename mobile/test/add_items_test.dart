@@ -1,3 +1,4 @@
+import 'package:family_shopping/core/models.dart';
 import 'package:family_shopping/core/utils/format.dart';
 import 'package:family_shopping/features/items/add_item_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,5 +22,28 @@ void main() {
     expect(plural(3, 'позиция', 'позиции', 'позиций'), 'позиции');
     expect(plural(11, 'позиция', 'позиции', 'позиций'), 'позиций');
     expect(plural(22, 'позиция', 'позиции', 'позиций'), 'позиции');
+  });
+
+  test('repeat period labels', () {
+    expect(periodLabel('week', 1), 'каждую неделю');
+    expect(periodLabel('day', 2), 'каждые 2 дня');
+    expect(periodLabel('month', 5), 'каждые 5 месяцев');
+  });
+
+  test('budget and balances parse', () {
+    final b = Balances.fromJson({
+      'enabled': true,
+      'currency': 'TJS',
+      'balances': [
+        {'user': {'id': 1, 'display_name': 'Мама', 'name': 'Мама'}, 'amount': '-50.00'},
+      ],
+      'transfers': [
+        {'from_user': {'id': 1, 'display_name': 'Мама', 'name': 'Мама'}, 'to_user': null, 'amount': '50.00'},
+      ],
+      'settlements': [],
+    });
+    expect(b.balances.single.$2, '-50.00');
+    expect(b.transfers.single.to, isNull);
+    expect(Budget.fromJson({'budget': '1000.00', 'spent': '850.00', 'currency': 'TJS'}).spentValue, 850);
   });
 }

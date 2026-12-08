@@ -64,6 +64,8 @@ class Circle {
     required this.canViewReports,
     required this.canManageRequests,
     required this.membersCount,
+    this.monthlyBudget,
+    this.trackBalances = false,
   });
 
   final int id;
@@ -73,6 +75,10 @@ class Circle {
   final bool canViewReports;
   final bool canManageRequests;
   final int membersCount;
+  final String? monthlyBudget;
+
+  /// «Кто кому должен» is turned on for this circle.
+  final bool trackBalances;
 
   bool get isOwner => role == 'owner';
 
@@ -84,6 +90,8 @@ class Circle {
         canViewReports: j['can_view_reports'] as bool,
         canManageRequests: j['can_manage_requests'] as bool,
         membersCount: j['members_count'] as int,
+        monthlyBudget: j['monthly_budget'] as String?,
+        trackBalances: j['track_balances'] as bool? ?? false,
       );
 }
 
@@ -400,4 +408,178 @@ class ReportSummary {
       ],
     );
   }
+}
+
+/// «Часто покупаете».
+class Suggestion {
+  const Suggestion({
+    required this.title,
+    required this.itemType,
+    required this.times,
+    required this.inList,
+    this.quantity,
+    this.unit,
+    this.categoryId,
+    this.price,
+    this.unitPrice,
+    this.preferredPlace,
+  });
+
+  final String title;
+  final String itemType;
+  final String? quantity;
+  final String? unit;
+  final int? categoryId;
+  final String? price;
+  final String? unitPrice;
+  final String? preferredPlace;
+  final int times;
+  final bool inList;
+
+  factory Suggestion.fromJson(Json j) => Suggestion(
+        title: j['title'] as String,
+        itemType: j['item_type'] as String,
+        quantity: j['quantity']?.toString(),
+        unit: j['unit'] as String?,
+        categoryId: j['category_id'] as int?,
+        price: j['price'] as String?,
+        unitPrice: j['unit_price'] as String?,
+        preferredPlace: j['preferred_place'] as String?,
+        times: j['times'] as int,
+        inList: j['in_list'] as bool,
+      );
+}
+
+class RecurringRule {
+  const RecurringRule({
+    required this.id,
+    required this.title,
+    required this.itemType,
+    required this.personal,
+    required this.period,
+    required this.everyN,
+    required this.nextRunOn,
+    required this.isActive,
+    required this.canEdit,
+    this.quantity,
+    this.unit,
+    this.category,
+    this.price,
+    this.unitPrice,
+    this.createdBy,
+  });
+
+  final int id;
+  final String title;
+  final String itemType;
+  final String? quantity;
+  final String? unit;
+  final Category? category;
+  final String? price;
+  final String? unitPrice;
+  final bool personal;
+  final String period;
+  final int everyN;
+  final DateTime nextRunOn;
+  final bool isActive;
+  final Person? createdBy;
+  final bool canEdit;
+
+  String get periodText => periodLabel(period, everyN);
+
+  factory RecurringRule.fromJson(Json j) => RecurringRule(
+        id: j['id'] as int,
+        title: j['title'] as String,
+        itemType: j['item_type'] as String,
+        quantity: j['quantity']?.toString(),
+        unit: j['unit'] as String?,
+        category: Category.maybe(j['category']),
+        price: j['price'] as String?,
+        unitPrice: j['unit_price'] as String?,
+        personal: j['personal'] as bool,
+        period: j['period'] as String,
+        everyN: j['every_n'] as int,
+        nextRunOn: DateTime.parse(j['next_run_on'] as String),
+        isActive: j['is_active'] as bool,
+        createdBy: Person.maybe(j['created_by']),
+        canEdit: j['can_edit'] as bool,
+      );
+}
+
+/// «каждый день», «каждые 2 недели», «каждый месяц».
+String periodLabel(String period, int n) {
+  if (n == 1) {
+    return switch (period) { 'day' => 'каждый день', 'week' => 'каждую неделю', _ => 'каждый месяц' };
+  }
+  final word = switch (period) {
+    'day' => plural(n, 'день', 'дня', 'дней'),
+    'week' => plural(n, 'неделю', 'недели', 'недель'),
+    _ => plural(n, 'месяц', 'месяца', 'месяцев'),
+  };
+  return '${plural(n, 'каждый', 'каждые', 'каждые')} $n $word';
+}
+
+class Budget {
+  const Budget({required this.spent, required this.currency, this.budget});
+
+  final String? budget;
+  final String spent;
+  final String currency;
+
+  double get spentValue => parseMoney(spent) ?? 0;
+  double? get budgetValue => parseMoney(budget);
+
+  factory Budget.fromJson(Json j) =>
+      Budget(budget: j['budget'] as String?, spent: j['spent'] as String, currency: j['currency'] as String);
+}
+
+class Transfer {
+  const Transfer(this.from, this.to, this.amount);
+
+  final Person? from;
+  final Person? to;
+  final String amount;
+}
+
+class Settlement {
+  const Settlement({required this.id, required this.amount, required this.createdAt, required this.canDelete, this.from, this.to, this.note});
+
+  final int id;
+  final Person? from;
+  final Person? to;
+  final String amount;
+  final String? note;
+  final DateTime createdAt;
+  final bool canDelete;
+
+  factory Settlement.fromJson(Json j) => Settlement(
+        id: j['id'] as int,
+        from: Person.maybe(j['from_user']),
+        to: Person.maybe(j['to_user']),
+        amount: j['amount'] as String,
+        note: j['note'] as String?,
+        createdAt: parseDate(j['created_at'])!,
+        canDelete: j['can_delete'] as bool,
+      );
+}
+
+class Balances {
+  const Balances({required this.enabled, required this.currency, required this.balances, required this.transfers, required this.settlements});
+
+  final bool enabled;
+  final String currency;
+  final List<(Person?, String)> balances;
+  final List<Transfer> transfers;
+  final List<Settlement> settlements;
+
+  factory Balances.fromJson(Json j) => Balances(
+        enabled: j['enabled'] as bool,
+        currency: j['currency'] as String,
+        balances: [for (final b in j['balances'] as List) (Person.maybe((b as Json)['user']), b['amount'] as String)],
+        transfers: [
+          for (final t in j['transfers'] as List)
+            Transfer(Person.maybe((t as Json)['from_user']), Person.maybe(t['to_user']), t['amount'] as String),
+        ],
+        settlements: [for (final s in j['settlements'] as List) Settlement.fromJson(s as Json)],
+      );
 }

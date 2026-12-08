@@ -10,6 +10,12 @@ Money = Annotated[
     Field(ge=0, max_digits=12, decimal_places=2),
     PlainSerializer(lambda v: format(v, "f"), return_type=str, when_used="json"),
 ]
+# Balances can be negative («он должен»).
+SignedMoney = Annotated[
+    Decimal,
+    Field(max_digits=12, decimal_places=2),
+    PlainSerializer(lambda v: format(v, "f"), return_type=str, when_used="json"),
+]
 PositiveMoney = Annotated[
     Decimal,
     Field(gt=0, max_digits=12, decimal_places=2),

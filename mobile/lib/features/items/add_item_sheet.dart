@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/models.dart';
+import '../../core/offline.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../family/family_data.dart';
 import 'items_data.dart';
 
 /// «Новая заявка» / «Себе в список» / editing an existing item.
@@ -90,6 +92,9 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
   bool _listMode = false;
   final List<_Draft> _drafts = [];
 
+  /// null — once; 'day' / 'week' / 'month' — repeat.
+  String? _repeat;
+
   bool get _editing => widget.item != null;
   String get _cur => currencyLabel(widget.circle.currency);
 
@@ -155,11 +160,42 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     return parseMoney(b['price']);
   }
 
+  void _applySuggestion(Suggestion s) {
+    setState(() {
+      _title.text = s.title;
+      _title.selection = TextSelection.collapsed(offset: s.title.length);
+      _type = s.itemType;
+      _qty.text = formatQuantity(s.quantity);
+      _unit.text = s.unit ?? '';
+      if (s.categoryId != null) _categoryId = s.categoryId;
+      if (s.unitPrice != null) {
+        _perUnit = true;
+        _price.text = formatMoney(s.unitPrice, compact: true);
+      } else {
+        _perUnit = false;
+        _price.text = formatMoney(s.price, compact: true);
+      }
+      if (_place.text.trim().isEmpty && s.preferredPlace != null) _place.text = s.preferredPlace!;
+    });
+  }
+
+  List<Suggestion> _matchingSuggestions() {
+    final all = ref.watch(suggestionsProvider(widget.circle.id)).valueOrNull ?? const <Suggestion>[];
+    final q = _title.text.trim().toLowerCase();
+    final drafted = {for (final d in _drafts) (d.body['title'] as String).toLowerCase()};
+    bool fresh(Suggestion s) => !drafted.contains(s.title.toLowerCase());
+    if (q.isEmpty) return all.where((s) => !s.inList && fresh(s)).take(12).toList();
+    return all.where((s) => fresh(s) && s.title.toLowerCase() != q && s.title.toLowerCase().contains(q)).take(8).toList();
+  }
+
   /// «+ Ещё позиция»: keep what's typed as a draft and clear the fields for the next one.
   void _addDraft() {
     try {
       final body = _currentBody()!;
-      setState(() => _drafts.add(_Draft(body, _draftLabel(body))));
+      setState(() {
+        _drafts.add(_Draft(body, _draftLabel(body)));
+        _repeat = null; // repeating is for a single item
+      });
       for (final c in [_title, _qty, _unit, _price, _note]) {
         c.clear();
       }
@@ -190,14 +226,32 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     }
     final items = [for (final b in _collect()) {...b, 'personal': _personal}];
     if (items.isEmpty) throw const ApiError('validation', 'Впишите хотя бы одну позицию');
-    if (items.length == 1) {
-      await repo.create(widget.circle.id, items.first);
-    } else {
-      await repo.createBatch(widget.circle.id, items);
+    final where = _personal ? 'в ваш список' : 'в общий список';
+    if (_repeat != null && items.length == 1) {
+      final body = Map<String, dynamic>.of(items.first)..remove('is_urgent');
+      await ref.read(familyRepositoryProvider).createRecurring(widget.circle.id, {...body, 'period': _repeat, 'create_now': true});
+      invalidateItems(ref, widget.circle.id);
+      ref.invalidate(recurringProvider(widget.circle.id));
+      if (mounted) Navigator.of(context).pop();
+      showMessage('Добавлено $where и будет повторяться ${periodLabel(_repeat!, 1)}');
+      return;
+    }
+    try {
+      if (items.length == 1) {
+        await repo.create(widget.circle.id, items.first);
+      } else {
+        await repo.createBatch(widget.circle.id, items);
+      }
+    } on ApiError catch (e) {
+      if (e.code != 'network') rethrow;
+      // No internet: keep them on the phone and send when the connection is back.
+      await ref.read(pendingItemsProvider.notifier).add(widget.circle.id, items);
+      if (mounted) Navigator.of(context).pop();
+      showMessage('Нет связи. ${items.length} ${plural(items.length, 'позиция будет отправлена', 'позиции будут отправлены', 'позиций будут отправлены')}, когда появится интернет');
+      return;
     }
     invalidateItems(ref, widget.circle.id);
     if (mounted) Navigator.of(context).pop();
-    final where = _personal ? 'в ваш список' : 'в общий список';
     showMessage(items.length == 1 ? 'Добавлено $where' : 'Добавлено ${items.length} ${plural(items.length, 'позиция', 'позиции', 'позиций')} $where');
   }
 
@@ -353,6 +407,31 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                     ),
             ),
           ),
+          if (!_editing) ...[
+            Builder(builder: (context) {
+              final list = _matchingSuggestions();
+              if (list.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (_, i) {
+                      final s = list[i];
+                      return ActionChip(
+                        avatar: Icon(s.inList ? Icons.check_rounded : Icons.history_rounded, size: 16, color: c.muted),
+                        label: Text(s.inList ? '${s.title} · уже в списке' : s.title),
+                        onPressed: () => _applySuggestion(s),
+                      );
+                    },
+                  ),
+                ),
+              );
+            }),
+          ],
           const SizedBox(height: 10),
           Row(
             children: [
@@ -435,6 +514,27 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
           const SizedBox(height: 10),
           TextField(controller: _note, decoration: const InputDecoration(labelText: 'Комментарий', hintText: 'Марка, размер…')),
         ],
+        if (!_editing && !_listMode && _drafts.isEmpty) ...[
+          const SizedBox(height: 12),
+          Text('Повторять', style: TextStyle(color: c.muted, fontWeight: FontWeight.w700, fontSize: 12.5)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (value, label) in const [(null, 'Один раз'), ('day', 'Каждый день'), ('week', 'Каждую неделю'), ('month', 'Каждый месяц')])
+                ChoicePill(label: label, selected: _repeat == value, onTap: () => setState(() => _repeat = value)),
+            ],
+          ),
+          if (_repeat != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 4),
+              child: Text(
+                'Позиция появится в списке сейчас, а потом ${periodLabel(_repeat!, 1)} — если прошлая уже куплена.',
+                style: TextStyle(color: c.muted, fontSize: 12),
+              ),
+            ),
+        ],
         const SizedBox(height: 10),
         Material(
           color: _urgent ? c.warn : c.sunk,
@@ -448,7 +548,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
           ),
         ),
         const SizedBox(height: 16),
-        if (!_editing && !_listMode) ...[
+        if (!_editing && !_listMode && _repeat == null) ...[
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
             onPressed: _title.text.trim().isEmpty ? null : _addDraft,

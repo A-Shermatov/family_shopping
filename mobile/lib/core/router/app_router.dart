@@ -13,6 +13,7 @@ import '../../features/items/my_list_screen.dart';
 import '../../features/items/shared_list_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/shell/home_shell.dart';
+import '../sync/live_sync.dart';
 
 /// Rebuilds the router's redirect whenever the session or circles change.
 class _RouterRefresh extends ChangeNotifier {
@@ -55,7 +56,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
       GoRoute(path: '/circle/requests', builder: (_, __) => const JoinRequestsScreen()),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, shell) => HomeShell(shell: shell),
+        builder: (context, state, shell) => LiveSync(child: HomeShell(shell: shell)),
         branches: [
           StatefulShellBranch(routes: [GoRoute(path: '/list', builder: (_, __) => const SharedListScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/my', builder: (_, __) => const MyListScreen())]),

@@ -46,6 +46,16 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   int? _categoryId;
   XFile? _receipt;
 
+  /// null — decide automatically: only my own wishes → not shared.
+  bool? _shared;
+
+  bool _isShared(List<Item> mine) {
+    if (_shared != null) return _shared!;
+    final bought = mine.where((i) => _checked[i.id] ?? true).toList();
+    final onlyMine = bought.isNotEmpty && bought.every((i) => i.isPersonal) && _extras.isEmpty;
+    return !onlyMine;
+  }
+
   bool get _amountEdited => _amount.text.trim().isNotEmpty;
 
   @override
@@ -109,6 +119,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       if (place.isNotEmpty) 'place': place,
       if (_categoryId != null) 'category_id': _categoryId,
       if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
+      'shared': _isShared(mine),
     });
     await _rememberPlace(place);
     if (_receipt != null) {
@@ -317,6 +328,23 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 ),
                 const SizedBox(height: 10),
                 TextField(controller: _note, decoration: const InputDecoration(labelText: 'Комментарий (необязательно)')),
+                if (circle.trackBalances) ...[
+                  const SizedBox(height: 10),
+                  Material(
+                    color: context.colors.sunk,
+                    borderRadius: BorderRadius.circular(16),
+                    child: SwitchListTile(
+                      value: _isShared(mine),
+                      onChanged: (v) => setState(() => _shared = v),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      title: const Text('Общий расход', style: TextStyle(fontWeight: FontWeight.w800)),
+                      subtitle: Text(
+                        _isShared(mine) ? 'Делится поровну между участниками' : 'Только для себя — в долги не идёт',
+                        style: TextStyle(color: context.colors.muted, fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
       bottomNavigationBar: SafeArea(

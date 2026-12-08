@@ -7,6 +7,7 @@ import '../features/auth/auth_controller.dart';
 import 'api/api_client.dart';
 import 'api/api_error.dart';
 import 'config.dart';
+import 'offline.dart';
 import 'storage/token_storage.dart';
 
 /// Overridden in main() with the instance loaded before runApp.
@@ -79,6 +80,11 @@ final apiClientProvider = Provider<ApiClient>((ref) {
     ref.watch(tokenStorageProvider),
     baseUrl: ref.watch(serverUrlProvider),
     onSessionExpired: () => ref.read(authControllerProvider.notifier).sessionExpired(),
+    cache: ref.watch(offlineStoreProvider),
+    onConnectivity: (online) {
+      final state = ref.read(onlineProvider.notifier);
+      if (state.state != online) state.state = online;
+    },
   );
 });
 

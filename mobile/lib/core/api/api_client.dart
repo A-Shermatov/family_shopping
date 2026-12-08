@@ -10,8 +10,9 @@ import 'api_error.dart';
 /// When several requests fail with an expired token at once, only one
 /// /auth/refresh is made; the others wait for it and are then retried.
 class ApiClient {
-  ApiClient(this._tokens, {required String baseUrl, required this.onSessionExpired})
-      : dio = Dio(BaseOptions(
+  ApiClient(this._tokens, {required String baseUrl, required this.onSessionExpired, this.cache, this.onConnectivity})
+      : _baseUrl = baseUrl,
+        dio = Dio(BaseOptions(
           baseUrl: baseUrl,
           connectTimeout: const Duration(seconds: 10),
           receiveTimeout: const Duration(seconds: 20),
@@ -23,6 +24,13 @@ class ApiClient {
   final Dio dio;
   final TokenStorage _tokens;
   final void Function() onSessionExpired;
+  final String _baseUrl;
+
+  /// Last good GET answers, served when there is no connection.
+  final OfflineCache? cache;
+
+  /// Called with false when the server can't be reached and with true when it answers again.
+  final void Function(bool online)? onConnectivity;
   Completer<bool>? _refreshing;
 
   static const _noAuthPaths = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/request-code', '/auth/reset-password'];
@@ -93,8 +101,27 @@ class ApiClient {
 
   // --- helpers that turn transport errors into ApiError -----------------------
 
-  Future<T> get<T>(String path, {Map<String, dynamic>? query}) =>
-      _wrap(() => dio.get<T>(path, queryParameters: query));
+  Future<T> get<T>(String path, {Map<String, dynamic>? query}) async {
+    final key = _cacheKey(path, query);
+    try {
+      final data = await _wrap(() => dio.get<T>(path, queryParameters: query));
+      if (key != null) await cache?.write(key, data);
+      return data;
+    } on ApiError catch (e) {
+      if (e.code == 'network' && key != null) {
+        final saved = cache?.read(key);
+        if (saved is T) return saved as T;
+      }
+      rethrow;
+    }
+  }
+
+  /// Lists, members, categories… are kept for offline use; the sync marker and auth are not.
+  String? _cacheKey(String path, Map<String, dynamic>? query) {
+    if (cache == null || !(path.startsWith('/circles') || path.startsWith('/me')) || path.endsWith('/sync')) return null;
+    final q = (query?.entries.toList() ?? <MapEntry<String, dynamic>>[])..sort((a, b) => a.key.compareTo(b.key));
+    return '$_baseUrl$path?${q.map((e) => '${e.key}=${e.value}').join('&')}';
+  }
 
   Future<T> post<T>(String path, [Object? body]) => _wrap(() => dio.post<T>(path, data: body));
 
@@ -107,9 +134,19 @@ class ApiClient {
   Future<T> _wrap<T>(Future<Response<T>> Function() call) async {
     try {
       final response = await call();
+      onConnectivity?.call(true);
       return response.data as T;
     } catch (e) {
-      throw ApiError.from(e);
+      final error = ApiError.from(e);
+      onConnectivity?.call(error.code != 'network');
+      throw error;
     }
   }
+}
+
+
+/// Storage for [ApiClient.cache] (implemented by the app's OfflineStore).
+abstract interface class OfflineCache {
+  Object? read(String key);
+  Future<void> write(String key, Object? data);
 }

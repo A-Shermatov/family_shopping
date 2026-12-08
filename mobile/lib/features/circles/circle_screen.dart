@@ -10,8 +10,10 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../auth/auth_controller.dart';
+import '../family/balances_screen.dart';
+import '../family/circle_settings_sheet.dart';
+import '../family/recurring_screen.dart';
 import '../items/items_data.dart';
-import 'circle_switcher.dart';
 import 'circles_data.dart';
 
 /// «Круг»: invite, members with personal aliases, roles, report access, blocking.
@@ -183,12 +185,13 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                       ],
                     ),
                   ),
-                  IconButton.filledTonal(
-                    tooltip: 'Другие круги',
-                    style: IconButton.styleFrom(backgroundColor: c.card),
-                    onPressed: () => showCircleSwitcher(context),
-                    icon: const Icon(Icons.swap_horiz_rounded),
-                  ),
+                  if (circle.isOwner)
+                    IconButton.filledTonal(
+                      tooltip: 'Настройки круга',
+                      style: IconButton.styleFrom(backgroundColor: c.card),
+                      onPressed: () => showCircleSettings(context, circle),
+                      icon: const Icon(Icons.tune_rounded),
+                    ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -280,6 +283,32 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                   ),
                 ),
               ],
+              const SizedBox(height: 10),
+              CardBox(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: Icon(Icons.event_repeat_rounded, color: c.accInk),
+                      title: const Text('Повторяющиеся покупки', style: TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text('Хлеб каждый день, интернет раз в месяц', style: TextStyle(color: c.muted, fontSize: 12.5)),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RecurringScreen())),
+                    ),
+                    if (circle.trackBalances || circle.isOwner)
+                      ListTile(
+                        leading: Icon(Icons.balance_rounded, color: c.accInk),
+                        title: const Text('Кто кому должен', style: TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text(
+                          circle.trackBalances ? 'Общие расходы поровну' : 'Выключено',
+                          style: TextStyle(color: c.muted, fontSize: 12.5),
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BalancesScreen())),
+                      ),
+                  ],
+                ),
+              ),
               SectionLabel('Участники', trailing: circle.isOwner ? Text('Отчёты', style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w700)) : null),
               membersAsync.when(
                 loading: () => const Padding(padding: EdgeInsets.all(24), child: LoadingView()),
