@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../auth/auth_controller.dart';
+import '../circles/circles_data.dart';
 
 /// «Сервер»: where the app talks to. Checked before saving; changing it while
 /// signed in logs out, because accounts live on a particular server.
@@ -20,26 +21,31 @@ Future<void> showServerSheet(BuildContext context, WidgetRef ref) {
       final c = ctx.colors;
       Future<void> save(String url) async {
         if (url.isEmpty) throw const ApiError('server_invalid', 'Введите адрес сервера');
-        if (url == ref.read(serverUrlProvider)) {
-          Navigator.pop(ctx);
-          return;
-        }
         await ServerUrlNotifier.check(url);
-        final signedIn = ref.read(authControllerProvider).valueOrNull != null;
-        if (signedIn) {
-          if (!ctx.mounted) return;
-          final ok = await confirm(
-            ctx,
-            title: 'Сменить сервер?',
-            text: 'Вы выйдете из аккаунта: на другом сервере свои пользователи и круги.',
-            ok: 'Сменить и выйти',
-          );
-          if (!ok) return;
-          await ref.read(authControllerProvider.notifier).logout();
+        final sameServer = url == ref.read(serverUrlProvider);
+        if (!sameServer) {
+          final signedIn = ref.read(authControllerProvider).valueOrNull != null;
+          if (signedIn) {
+            if (!ctx.mounted) return;
+            final ok = await confirm(
+              ctx,
+              title: 'Сменить сервер?',
+              text: 'Вы выйдете из аккаунта: на другом сервере свои пользователи и круги.',
+              ok: 'Сменить и выйти',
+            );
+            if (!ok) return;
+            await ref.read(authControllerProvider.notifier).logout();
+          }
+          // A session saved for the old server means nothing on the new one,
+          // even if we could not reach the old server to log out properly.
+          await ref.read(tokenStorageProvider).clear();
+          await ref.read(serverUrlProvider.notifier).set(url);
         }
-        await ref.read(serverUrlProvider.notifier).set(url);
+        // Start over against this server (also gets the app off the error screen).
+        ref.invalidate(authControllerProvider);
+        ref.invalidate(circlesProvider);
         if (ctx.mounted) Navigator.pop(ctx);
-        showMessage('Сервер: ${ServerUrlNotifier.display(url)}');
+        showMessage(sameServer ? 'Сервер отвечает' : 'Сервер: ${ServerUrlNotifier.display(url)}');
       }
 
       return Column(

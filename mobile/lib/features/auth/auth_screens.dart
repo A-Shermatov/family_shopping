@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/api/api_error.dart';
+import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
@@ -440,14 +442,57 @@ class SplashScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
     final circles = ref.watch(circlesProvider);
-    final Widget body;
+    Object? error;
+    VoidCallback? retry;
     if (auth.hasError && !auth.hasValue) {
-      body = ErrorView(error: auth.error!, onRetry: () => ref.read(authControllerProvider.notifier).retry());
+      error = auth.error;
+      retry = () => ref.read(authControllerProvider.notifier).retry();
     } else if (circles.hasError && !circles.hasValue) {
-      body = ErrorView(error: circles.error!, onRetry: () => ref.invalidate(circlesProvider));
-    } else {
-      body = const LoadingView();
+      error = circles.error;
+      retry = () => ref.invalidate(circlesProvider);
     }
-    return Scaffold(body: body);
+    if (error == null) return const Scaffold(body: LoadingView());
+
+    // Can't reach the server: let the user fix the address (or sign out)
+    // right here instead of being stuck on a retry button.
+    final c = context.colors;
+    final server = ServerUrlNotifier.display(ref.watch(serverUrlProvider));
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Icon(Icons.cloud_off_rounded, size: 48, color: c.muted),
+                const SizedBox(height: 16),
+                Text(
+                  ApiError.from(error).message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                Text('Сервер: $server', textAlign: TextAlign.center, style: TextStyle(color: c.muted)),
+                const SizedBox(height: 24),
+                FilledButton(onPressed: retry, child: const Text('Повторить')),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                  onPressed: () => showServerSheet(context, ref),
+                  icon: const Icon(Icons.dns_outlined),
+                  label: const Text('Сменить сервер'),
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: () => ref.read(authControllerProvider.notifier).forgetLocalSession(),
+                  child: const Text('Выйти из аккаунта на этом телефоне'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

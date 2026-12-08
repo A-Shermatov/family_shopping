@@ -124,6 +124,13 @@ class AuthController extends AsyncNotifier<Me?> {
   }
 
   void retry() => ref.invalidateSelf();
+
+  /// Forget the saved session on this phone without calling the server
+  /// (used when the server can't be reached at all).
+  Future<void> forgetLocalSession() async {
+    await _tokens.clear();
+    state = const AsyncData(null);
+  }
 }
 
 final authControllerProvider = AsyncNotifierProvider<AuthController, Me?>(AuthController.new);
