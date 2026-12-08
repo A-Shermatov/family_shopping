@@ -106,3 +106,35 @@ async def test_reset_password_by_sms(client):
 async def test_reset_for_unknown_phone_looks_the_same(client):
     r = await client.post("/auth/request-code", json={"phone": new_phone(), "purpose": "reset_password"})
     assert r.status_code == 202
+
+
+async def test_config_reports_verification(client):
+    r = await client.get("/auth/config")
+    assert r.json() == {"phone_verification": True, "sms_available": True}
+
+
+async def test_registration_without_sms_when_verification_is_off(client, monkeypatch):
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "phone_verification", False)
+    monkeypatch.setattr(settings, "sms_provider", "disabled")
+
+    r = await client.get("/auth/config")
+    assert r.json() == {"phone_verification": False, "sms_available": False}
+
+    phone = new_phone()
+    r = await client.post("/auth/register", json={"phone": phone, "name": "Без SMS", "password": "secret-pass-123"})
+    assert r.status_code == 201, r.text
+    r = await client.post("/auth/register", json={"phone": phone, "name": "Дубль", "password": "secret-pass-123"})
+    assert r.status_code == 409
+
+    r = await client.post("/auth/request-code", json={"phone": phone, "purpose": "reset_password"})
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "sms_unavailable"
+
+
+async def test_code_required_when_verification_is_on(client):
+    r = await client.post("/auth/register", json={"phone": new_phone(), "name": "X", "password": "secret-pass-123"})
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "code_required"

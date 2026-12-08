@@ -83,6 +83,9 @@ export class AdminApi {
   resetPassword(id: number) {
     return this.post(`${ADMIN}/users/${id}/reset-password`);
   }
+  temporaryPassword(id: number) {
+    return this.post<{ password: string }>(`${ADMIN}/users/${id}/temporary-password`);
+  }
   setPlatformAdmin(id: number, value: boolean) {
     return this.patch(`${ADMIN}/users/${id}/admin`, { is_platform_admin: value });
   }

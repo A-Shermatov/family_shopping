@@ -85,9 +85,19 @@ type Status = 'active' | 'blocked' | 'admins' | null;
             } @empty {
               <p class="muted">Не состоит в кругах</p>
             }
+            @if (tempPassword(); as pwd) {
+              <div class="temp" role="status">
+                <span>Временный пароль — сообщите пользователю. Больше он показан не будет.</span>
+                <div class="temp-row">
+                  <code>{{ pwd }}</code>
+                  <button class="btn small" type="button" (click)="copy(pwd)">Копировать</button>
+                </div>
+              </div>
+            }
             <div class="actions">
+              <button class="btn small full" type="button" (click)="act('temporary')">Выдать временный пароль</button>
               <button class="btn small" type="button" (click)="act('sessions')">Сбросить сессии</button>
-              <button class="btn small" type="button" (click)="act('password')">Сбросить пароль</button>
+              <button class="btn small" type="button" (click)="act('password')">Заблокировать пароль</button>
               @if (u.id !== myId()) {
                 <button class="btn small full" type="button" (click)="act('admin')">
                   {{ u.is_platform_admin ? 'Снять права администратора' : 'Выдать права администратора' }}
@@ -124,6 +134,9 @@ type Status = 'active' | 'blocked' | 'admins' | null;
     .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .actions .full { grid-column: 1 / -1; }
     .note { margin: 0; font-size: 12px; }
+    .temp { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: var(--warn); color: var(--warn-ink); font-weight: 600; font-size: 13px; }
+    .temp-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .temp code { font-size: 20px; font-weight: 800; letter-spacing: 0.08em; color: var(--text); }
   `,
 })
 export class UsersPage {
@@ -140,6 +153,7 @@ export class UsersPage {
   readonly total = signal(0);
   readonly loading = signal(false);
   readonly selected = signal<AdminUserDetail | null>(null);
+  readonly tempPassword = signal<string | null>(null);
 
   readonly filters: { label: string; value: Status }[] = [
     { label: 'Все', value: null },
@@ -189,6 +203,7 @@ export class UsersPage {
   }
 
   async open(id: number): Promise<void> {
+    if (this.selected()?.id !== id) this.tempPassword.set(null);
     try {
       this.selected.set(await this.api.user(id));
     } catch (e) {
@@ -196,20 +211,26 @@ export class UsersPage {
     }
   }
 
-  async act(action: 'sessions' | 'password' | 'admin' | 'block' | 'unblock'): Promise<void> {
+  async act(action: 'temporary' | 'sessions' | 'password' | 'admin' | 'block' | 'unblock'): Promise<void> {
     const u = this.selected();
     if (!u) return;
     try {
       switch (action) {
+        case 'temporary': {
+          if (!confirm(`Выдать ${u.name} временный пароль? Текущий пароль перестанет работать, все сессии завершатся.`)) return;
+          const r = await this.api.temporaryPassword(u.id);
+          this.tempPassword.set(r.password);
+          break;
+        }
         case 'sessions':
           if (!confirm(`Завершить все сессии ${u.name}?`)) return;
           await this.api.resetSessions(u.id);
           this.toasts.show('Все сессии завершены');
           break;
         case 'password':
-          if (!confirm(`Сбросить пароль ${u.name}? Войти можно будет только после восстановления по SMS.`)) return;
+          if (!confirm(`Заблокировать пароль ${u.name}? Войти можно будет только с временным паролем от администратора.`)) return;
           await this.api.resetPassword(u.id);
-          this.toasts.show('Пароль сброшен, сессии завершены');
+          this.toasts.show('Пароль заблокирован, сессии завершены');
           break;
         case 'admin':
           if (!confirm(u.is_platform_admin ? `Снять права администратора с ${u.name}?` : `Выдать ${u.name} права администратора платформы?`)) return;
@@ -231,6 +252,15 @@ export class UsersPage {
       await Promise.all([this.open(u.id), this.load()]);
     } catch (e) {
       this.toasts.error(e);
+    }
+  }
+
+  async copy(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      this.toasts.show('Скопировано');
+    } catch {
+      this.toasts.show('Не удалось скопировать — выделите пароль вручную', true);
     }
   }
 

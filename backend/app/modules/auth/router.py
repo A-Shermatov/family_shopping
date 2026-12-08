@@ -7,6 +7,7 @@ from app.core.schemas import OkResponse
 from app.modules.auth import service
 from app.modules.auth.deps import CurrentUser, get_current_user
 from app.modules.auth.schemas import (
+    AuthConfigOut,
     ChangePasswordIn,
     LoginIn,
     RefreshIn,
@@ -18,6 +19,12 @@ from app.modules.auth.schemas import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.get("/config", response_model=AuthConfigOut)
+async def auth_config() -> AuthConfigOut:
+    """What the sign-up screen should ask for: an SMS code or not."""
+    return service.auth_config()
 
 
 @router.post("/request-code", response_model=RequestCodeOut, status_code=status.HTTP_202_ACCEPTED)

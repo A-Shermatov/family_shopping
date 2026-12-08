@@ -137,6 +137,16 @@ async def reset_password(ctx: AdminContext, user_id: int) -> None:
         await _audit(conn, ctx, "user.reset_password", "user", user_id)
 
 
+async def temporary_password(ctx: AdminContext, user_id: int) -> str:
+    """Without SMS this is how a user who forgot the password gets back in."""
+    async with db.transaction() as conn:
+        await _existing_user(conn, user_id)
+        password = await auth_service.set_temporary_password(conn, user_id)
+        # The password itself is never written to the audit log.
+        await _audit(conn, ctx, "user.temporary_password", "user", user_id)
+    return password
+
+
 async def set_platform_admin(ctx: AdminContext, user_id: int, value: bool) -> None:
     if user_id == ctx.admin_id and not value:
         raise Conflict("Нельзя снять права администратора с себя", code="cannot_demote_self")

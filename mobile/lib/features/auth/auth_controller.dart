@@ -46,14 +46,14 @@ class AuthController extends AsyncNotifier<Me?> {
 
   Future<void> register({
     required String phone,
-    required String code,
+    String? code,
     required String name,
     required String password,
     String? email,
   }) async {
     final r = await _api.post<Map<String, dynamic>>('/auth/register', {
       'phone': phone,
-      'code': code,
+      if (code != null && code.isNotEmpty) 'code': code,
       'name': name,
       'password': password,
       if (email != null && email.isNotEmpty) 'email': email,
@@ -78,6 +78,15 @@ class AuthController extends AsyncNotifier<Me?> {
     await _tokens.save(tokens);
     state = AsyncData(await _loadMe());
     ref.read(pushServiceProvider).registerDevice();
+  }
+
+  /// Changes the password; the server ends other sessions and returns fresh tokens.
+  Future<void> changePassword(String oldPassword, String newPassword) async {
+    final r = await _api.post<Map<String, dynamic>>(
+      '/auth/change-password',
+      {'old_password': oldPassword, 'new_password': newPassword},
+    );
+    await _tokens.save(Tokens.fromJson(r));
   }
 
   Future<void> updateProfile(Map<String, dynamic> fields) async {
@@ -118,3 +127,19 @@ class AuthController extends AsyncNotifier<Me?> {
 }
 
 final authControllerProvider = AsyncNotifierProvider<AuthController, Me?>(AuthController.new);
+
+/// What the server expects at sign-up: an SMS code, or not (no SMS gateway yet).
+class AuthConfig {
+  const AuthConfig({required this.phoneVerification, required this.smsAvailable});
+
+  final bool phoneVerification;
+  final bool smsAvailable;
+}
+
+final authConfigProvider = FutureProvider<AuthConfig>((ref) async {
+  final r = await ref.watch(apiClientProvider).get<Map<String, dynamic>>('/auth/config');
+  return AuthConfig(
+    phoneVerification: r['phone_verification'] as bool,
+    smsAvailable: r['sms_available'] as bool,
+  );
+});

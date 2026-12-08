@@ -1,0 +1,59 @@
+name: Docker stack
+
+# Builds every image, starts the whole stack with docker compose exactly as on a
+# server, and checks it end to end: API, registration without SMS, admin login,
+# the admin panel under /admin/, and the test suite inside Docker.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate .env
+        run: sh scripts/init-env.sh
+
+      - name: Start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: API is healthy behind nginx
+        run: curl -fsS http://localhost/api/health
+
+      - name: Register a user without SMS
+        run: |
+          curl -fsS http://localhost/api/v1/auth/config | tee /dev/stderr | grep -q '"phone_verification":false'
+          curl -fsS -X POST http://localhost/api/v1/auth/register \
+            -H 'Content-Type: application/json' \
+            -d '{"phone": "+992935550001", "name": "Smoke", "password": "smoke-pass-123"}' > /dev/null
+
+      - name: Create the first platform admin from the CLI
+        run: |
+          docker compose exec -T -e ADMIN_PASSWORD=admin-pass-123 api python -m app.cli create-admin +992935550002 "Админ"
+          TOKEN=$(curl -fsS -X POST http://localhost/api/v1/auth/login -H 'Content-Type: application/json' \
+            -d '{"phone": "+992935550002", "password": "admin-pass-123"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          curl -fsS http://localhost/api/v1/platform-admin/stats -H "Authorization: Bearer $TOKEN" | tee /dev/stderr | grep -q '"users_total":2'
+
+      - name: Admin panel is served under /admin/
+        run: |
+          curl -fsS http://localhost/admin/ | grep -q '<app-root>'
+          curl -fsS http://localhost/admin/users | grep -q '<app-root>'   # SPA deep link
+          curl -fsSI http://localhost/admin/ | grep -qi 'content-security-policy'
+
+      - name: Worker is running
+        run: test "$(docker compose ps worker --format '{{.State}}')" = running
+
+      - name: Test suite in Docker
+        run: docker compose --profile test run --rm --build tests
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail=200
+
+      - name: Stop
+        if: always()
+        run: docker compose down -v

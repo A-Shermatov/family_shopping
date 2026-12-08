@@ -32,6 +32,9 @@ class Settings(BaseSettings):
 
     # Phone auth
     default_phone_region: str = "TJ"
+    # false: registration needs no SMS code (until an SMS provider is connected).
+    phone_verification: bool = True
+    # "disabled": no SMS at all; password recovery goes through a platform admin.
     sms_provider: Literal["console", "disabled"] = "console"
     otp_ttl_minutes: int = 5
     otp_max_attempts: int = 5
@@ -50,6 +53,10 @@ class Settings(BaseSettings):
     # Receipts
     receipts_dir: str = "/data/receipts"
     max_receipt_mb: int = 10
+
+    @property
+    def sms_available(self) -> bool:
+        return self.sms_provider != "disabled"
 
     @property
     def is_test(self) -> bool:

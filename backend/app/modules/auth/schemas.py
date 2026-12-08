@@ -18,7 +18,9 @@ class RequestCodeOut(ApiModel):
 
 class RegisterIn(ApiModel):
     phone: str = Field(min_length=5, max_length=32)
-    code: str = Field(pattern=r"^\d{6}$")
+    code: str | None = Field(
+        default=None, pattern=r"^\d{6}$", description="SMS-код; не нужен, если PHONE_VERIFICATION=false"
+    )
     name: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=8, max_length=128)
     email: EmailStr | None = None
@@ -52,3 +54,8 @@ class TokenPair(ApiModel):
     token_type: str = "bearer"
     expires_in: int
     user_id: int
+
+
+class AuthConfigOut(ApiModel):
+    phone_verification: bool
+    sms_available: bool

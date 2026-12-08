@@ -20,6 +20,7 @@ from app.modules.platform_admin.schemas import (
     PlatformStats,
     SetAdminIn,
     SettingsUpdate,
+    TemporaryPasswordOut,
     TransferOwnerIn,
 )
 
@@ -81,6 +82,12 @@ async def reset_password(user_id: int, admin: Admin, request: Request) -> OkResp
     """Disables the current password and ends all sessions; the user restores access by SMS."""
     await service.reset_password(ctx(admin, request), user_id)
     return OkResponse()
+
+
+@router.post("/users/{user_id}/temporary-password", response_model=TemporaryPasswordOut)
+async def temporary_password(user_id: int, admin: Admin, request: Request) -> TemporaryPasswordOut:
+    """Issue a one-off password (shown once) and end all the user's sessions."""
+    return TemporaryPasswordOut(password=await service.temporary_password(ctx(admin, request), user_id))
 
 
 @router.patch("/users/{user_id}/admin", response_model=OkResponse)

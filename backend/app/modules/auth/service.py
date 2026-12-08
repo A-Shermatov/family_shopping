@@ -1,4 +1,5 @@
 import logging
+import secrets
 from datetime import timedelta
 
 import aiomysql
@@ -20,7 +21,7 @@ from app.core.security import (
     verify_password,
 )
 from app.modules.auth import repository as repo
-from app.modules.auth.schemas import RequestCodeOut, TokenPair
+from app.modules.auth.schemas import AuthConfigOut, RequestCodeOut, TokenPair
 from app.modules.auth.sms import get_sms_sender
 from app.modules.users import service as users_service
 
@@ -38,8 +39,17 @@ class _WrongCode(Exception):
 # --- one-time codes ----------------------------------------------------------
 
 
+def auth_config() -> AuthConfigOut:
+    settings = get_settings()
+    return AuthConfigOut(phone_verification=settings.phone_verification, sms_available=settings.sms_available)
+
+
 async def request_code(phone_raw: str, purpose: str, ip: str | None) -> RequestCodeOut:
     settings = get_settings()
+    if not settings.sms_available:
+        raise BadRequest(
+            "SMS пока не подключены. Для восстановления пароля обратитесь к администратору.", code="sms_unavailable"
+        )
     phone = normalize_phone(phone_raw)
     code: str | None = None
 
@@ -120,17 +130,26 @@ async def _issue_tokens(
 
 
 async def register(
-    *, phone_raw: str, code: str, name: str, password: str, email: str | None, device_info: str | None
+    *, phone_raw: str, code: str | None, name: str, password: str, email: str | None, device_info: str | None
 ) -> TokenPair:
     phone = normalize_phone(phone_raw)
+    verify = get_settings().phone_verification
+    if verify and not code:
+        raise BadRequest("Введите код из SMS", code="code_required")
     password_hash = hash_password(password)  # slow: do it outside the transaction
     try:
         async with db.transaction() as conn:
             if await users_service.get_by_phone(conn, phone) is not None:
                 raise Conflict("Этот номер уже зарегистрирован", code="phone_taken")
-            await _consume_code(conn, phone, "register", code)
+            if verify:
+                await _consume_code(conn, phone, "register", code or "")
             user_id = await users_service.create_user(
-                conn, phone=phone, name=name, password_hash=password_hash, email=email.lower() if email else None
+                conn,
+                phone=phone,
+                name=name,
+                password_hash=password_hash,
+                email=email.lower() if email else None,
+                verified=verify,
             )
             pair, _ = await _issue_tokens(conn, user_id, 0, device_info)
             return pair
@@ -247,6 +266,20 @@ async def reset_password(*, phone_raw: str, code: str, new_password: str) -> Non
     except _WrongCode as exc:
         await _record_wrong_code(exc.code_id)
         raise BadRequest("Неверный код", code="code_invalid") from None
+
+
+TEMP_PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+async def set_temporary_password(conn: aiomysql.Connection, user_id: int) -> str:
+    """Platform admin: issue a one-off password to hand over to the user (no SMS needed).
+
+    All sessions end; the user signs in with it and changes it in the profile.
+    """
+    password = "".join(secrets.choice(TEMP_PASSWORD_ALPHABET) for _ in range(10))
+    await users_service.set_password_hash(conn, user_id, hash_password(password))
+    await logout_all(conn, user_id)
+    return password
 
 
 async def force_password_reset(conn: aiomysql.Connection, user_id: int) -> None:

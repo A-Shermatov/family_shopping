@@ -20,10 +20,12 @@ touch_last_seen = repo.touch_last_seen
 
 
 async def create_user(
-    conn: aiomysql.Connection, *, phone: str, name: str, password_hash: str, email: str | None
+    conn: aiomysql.Connection, *, phone: str, name: str, password_hash: str, email: str | None, verified: bool = True
 ) -> int:
     try:
-        return await repo.create(conn, phone=phone, name=name, password_hash=password_hash, email=email)
+        return await repo.create(
+            conn, phone=phone, name=name, password_hash=password_hash, email=email, verified=verified
+        )
     except IntegrityError as exc:
         if exc.args and exc.args[0] == 1062:
             if "uq_users_email" in str(exc):

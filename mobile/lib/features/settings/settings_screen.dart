@@ -49,6 +49,43 @@ class SettingsScreen extends ConsumerWidget {
     email.dispose();
   }
 
+  Future<void> _changePassword(BuildContext context, WidgetRef ref) async {
+    final current = TextEditingController();
+    final next = TextEditingController();
+    await showAppSheet<void>(
+      context,
+      title: 'Сменить пароль',
+      builder: (ctx) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: current,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'Текущий или временный пароль'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: next,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'Новый пароль', helperText: 'Не короче 8 символов'),
+          ),
+          const SizedBox(height: 16),
+          BusyButton(
+            label: 'Сменить',
+            onPressed: () async {
+              if (next.text.length < 8) throw const ApiError('validation', 'Новый пароль — не короче 8 символов');
+              await ref.read(authControllerProvider.notifier).changePassword(current.text, next.text);
+              if (ctx.mounted) Navigator.pop(ctx);
+              showMessage('Пароль изменён. На других устройствах нужно войти заново.');
+            },
+          ),
+        ],
+      ),
+    );
+    current.dispose();
+    next.dispose();
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
@@ -137,6 +174,11 @@ class SettingsScreen extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
               children: [
+                ListTile(
+                  leading: const Icon(Icons.password_rounded),
+                  title: const Text('Сменить пароль', style: TextStyle(fontWeight: FontWeight.w700)),
+                  onTap: () => _changePassword(context, ref),
+                ),
                 ListTile(
                   leading: const Icon(Icons.logout_rounded),
                   title: const Text('Выйти', style: TextStyle(fontWeight: FontWeight.w700)),

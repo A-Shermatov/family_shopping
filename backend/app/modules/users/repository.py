@@ -31,11 +31,14 @@ async def get_many(conn: aiomysql.Connection, user_ids: list[int]) -> list[dict[
     )
 
 
-async def create(conn: aiomysql.Connection, *, phone: str, name: str, password_hash: str, email: str | None) -> int:
+async def create(
+    conn: aiomysql.Connection, *, phone: str, name: str, password_hash: str, email: str | None, verified: bool = True
+) -> int:
     user_id = await insert(
         conn,
-        "INSERT INTO users (phone, phone_verified_at, email, name, password_hash) VALUES (%s, NOW(6), %s, %s, %s)",
-        (phone, email, name, password_hash),
+        "INSERT INTO users (phone, phone_verified_at, email, name, password_hash) "
+        "VALUES (%s, IF(%s, NOW(6), NULL), %s, %s, %s)",
+        (phone, verified, email, name, password_hash),
     )
     await execute(conn, "INSERT INTO user_notification_settings (user_id) VALUES (%s)", (user_id,))
     return user_id

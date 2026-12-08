@@ -189,8 +189,61 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     setState(() => _sentTo = phone);
   }
 
+  List<Widget> _profileFields() => [
+        TextField(
+          controller: _name,
+          textCapitalization: TextCapitalization.words,
+          autofillHints: const [AutofillHints.name],
+          decoration: const InputDecoration(labelText: 'Как вас зовут'),
+        ),
+        const SizedBox(height: 12),
+        PasswordField(controller: _password, label: 'Придумайте пароль', newPassword: true),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _email,
+          keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
+          decoration: const InputDecoration(labelText: 'Email (необязательно)'),
+        ),
+        const SizedBox(height: 20),
+      ];
+
   @override
   Widget build(BuildContext context) {
+    final config = ref.watch(authConfigProvider);
+    if (config.isLoading && !config.hasValue) {
+      return const Scaffold(body: LoadingView());
+    }
+    if (config.hasError && !config.hasValue) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: ErrorView(error: config.error!, onRetry: () => ref.invalidate(authConfigProvider)),
+      );
+    }
+
+    // No SMS gateway yet: one screen, no code.
+    if (!config.value!.phoneVerification) {
+      return _AuthLayout(
+        showBack: true,
+        title: 'Регистрация',
+        subtitle: 'Номер телефона будет вашим логином',
+        children: [
+          PhoneField(controller: _phone),
+          const SizedBox(height: 12),
+          ..._profileFields(),
+          BusyButton(
+            label: 'Создать аккаунт',
+            onPressed: () => ref.read(authControllerProvider.notifier).register(
+                  phone: _phoneForApi(_phone.text),
+                  name: _name.text.trim(),
+                  password: _password.text,
+                  email: _email.text.trim(),
+                ),
+          ),
+        ],
+      );
+    }
+
     final sent = _sentTo;
     if (sent == null) {
       return _AuthLayout(
@@ -211,22 +264,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       children: [
         CodeField(controller: _code, onResend: _sendCode),
         const SizedBox(height: 12),
-        TextField(
-          controller: _name,
-          textCapitalization: TextCapitalization.words,
-          autofillHints: const [AutofillHints.name],
-          decoration: const InputDecoration(labelText: 'Как вас зовут'),
-        ),
-        const SizedBox(height: 12),
-        PasswordField(controller: _password, label: 'Придумайте пароль', newPassword: true),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _email,
-          keyboardType: TextInputType.emailAddress,
-          autofillHints: const [AutofillHints.email],
-          decoration: const InputDecoration(labelText: 'Email (необязательно)'),
-        ),
-        const SizedBox(height: 20),
+        ..._profileFields(),
         BusyButton(
           label: 'Создать аккаунт',
           onPressed: () => ref.read(authControllerProvider.notifier).register(
@@ -342,6 +380,27 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final smsAvailable = ref.watch(authConfigProvider).valueOrNull?.smsAvailable ?? true;
+    if (!smsAvailable) {
+      final c = context.colors;
+      return _AuthLayout(
+        showBack: true,
+        title: 'Забыли пароль?',
+        subtitle: 'Восстановление по SMS пока не подключено',
+        children: [
+          CardBox(
+            color: c.accSoft,
+            child: Text(
+              'Попросите администратора выдать вам временный пароль. Войдите с ним и смените пароль '
+              'в «Профиль и настройки» → «Сменить пароль».',
+              style: TextStyle(color: c.accInk, fontWeight: FontWeight.w600, height: 1.4),
+            ),
+          ),
+          const SizedBox(height: 20),
+          FilledButton(onPressed: () => context.pop(), child: const Text('Понятно')),
+        ],
+      );
+    }
     final sent = _sentTo;
     return _AuthLayout(
       showBack: true,

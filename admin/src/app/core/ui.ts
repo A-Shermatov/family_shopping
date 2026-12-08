@@ -77,6 +77,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'user.unblock': 'Разблокировка',
   'user.reset_sessions': 'Сброс сессий',
   'user.reset_password': 'Сброс пароля',
+  'user.temporary_password': 'Временный пароль',
   'user.set_platform_admin': 'Права администратора',
   'circle.transfer_owner': 'Смена владельца',
   'circle.archive': 'Круг в архив',

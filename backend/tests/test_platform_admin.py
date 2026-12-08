@@ -87,3 +87,24 @@ async def test_broadcast_queues_for_active_users(make_user):
     await make_user()
     r = await admin.post("/platform-admin/broadcasts", json={"title": "Обновление", "body": "Новая версия"})
     assert r.json()["queued"] == 2
+
+
+async def test_temporary_password_replaces_sms_recovery(make_user):
+    admin = await make_user()
+    await make_platform_admin(admin)
+    user = await make_user("Забыл пароль")
+
+    r = await admin.post(f"/platform-admin/users/{user.id}/temporary-password")
+    assert r.status_code == 200
+    temp = r.json()["password"]
+    assert len(temp) == 10
+
+    r = await user.client.post("/auth/login", json={"phone": user.phone, "password": user.password})
+    assert r.status_code == 401
+    r = await user.client.post("/auth/login", json={"phone": user.phone, "password": temp})
+    assert r.status_code == 200
+
+    r = await admin.get("/platform-admin/audit")
+    entry = r.json()["items"][0]
+    assert entry["action"] == "user.temporary_password"
+    assert entry["payload"] is None  # the password is never logged

@@ -134,3 +134,7 @@ class AuditOut(ApiModel):
     payload: dict[str, Any] | None
     ip_address: str | None
     created_at: UtcDateTime
+
+
+class TemporaryPasswordOut(ApiModel):
+    password: str

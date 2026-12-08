@@ -12,32 +12,35 @@
 
 Макет интерфейса: https://claude.ai/artifact/KLmtNRDFjqJUFvMjPZK8kR
 
-## Быстрый старт (Docker)
+## Запуск (всё в Docker)
+
+Нужны только Docker и `make`.
 
 ```bash
-cp .env.example .env        # задайте пароли и JWT_SECRET
-make up                     # db + api + worker + nginx, миграции применяются автоматически
-open http://localhost/api/docs   # Swagger (кроме APP_ENV=prod)
-open http://localhost/admin/     # админ-панель (вход — администратор платформы)
+make up                                            # создаст .env с паролями, соберёт и поднимет всё
+make create-admin PHONE=+992901234567 NAME="Имя"   # первый администратор (спросит пароль)
 ```
 
-SMS-коды в режиме разработки пишутся в лог: `make logs`.
+- API и Swagger: http://localhost/api/docs (кроме `APP_ENV=prod`)
+- Админ-панель: http://localhost/admin/
+- Мобильное приложение подключается к `http://<адрес сервера>/api/v1`
 
-Первый администратор платформы — зарегистрируйтесь через API/приложение, затем:
+| Команда | Что делает |
+|---|---|
+| `make up` / `make down` | поднять / остановить: db, api, worker, admin-web, nginx |
+| `make logs` | логи api, воркера, админки и nginx |
+| `make test` | интеграционные тесты в Docker на отдельной базе |
+| `make lint` | ruff в Docker |
+| `make backup` | дамп базы в `./backups/` |
 
-```bash
-make make-admin PHONE=+992901234567
-```
+**SMS пока не подключены** (`PHONE_VERIFICATION=false`, `SMS_PROVIDER=disabled`): регистрация по номеру
+без кода, а забытый пароль восстанавливает администратор — «Выдать временный пароль» в карточке пользователя.
+Когда появится SMS-шлюз, достаточно включить `PHONE_VERIFICATION=true` и подключить провайдера.
 
-## Тесты
+**HTTPS** на сервере настраивается перед nginx (порт задаётся `HTTP_PORT` в `.env`).
 
-```bash
-make test     # интеграционные тесты против отдельной БД family_shopping_test
-make lint
-```
-
-Тестовая база создаётся скриптом `deploy/mysql/init` при **первом** запуске пустого тома MySQL.
-Если том уже был, создайте её вручную или выполните `docker compose down -v` (удалит данные).
+Тестовая база создаётся при **первом** запуске пустого тома MySQL. Если том уже был — `docker compose down -v`
+(удалит данные) или создайте базу `family_shopping_test` вручную.
 
 ## Устройство
 
