@@ -1,15 +1,23 @@
+import hashlib
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import aiomysql
 
-from app.core import events
+from app.core import events, localtime
 from app.core.db import db
 from app.core.errors import BadRequest, Conflict, Forbidden, NotFound
 from app.core.security import utcnow
 from app.modules.circles.deps import Membership
 from app.modules.items import repository as repo
-from app.modules.items.schemas import CategoryOut, ClaimOut, ItemOut, UnavailableItem
+from app.modules.items.schemas import (
+    CategoryOut,
+    ClaimOut,
+    ItemOut,
+    RecurringOut,
+    SuggestionOut,
+    UnavailableItem,
+)
 from app.modules.users import service as users_service
 
 # --- categories --------------------------------------------------------------
@@ -148,14 +156,20 @@ def _line_price(unit_price: Decimal | None, quantity: Decimal | None) -> Decimal
 
 
 async def _insert_item(conn: aiomysql.Connection, m: Membership, data: dict[str, Any]) -> tuple[int, bool]:
+    return await _insert_for(conn, m.circle_id, m.user_id, data)
+
+
+async def _insert_for(
+    conn: aiomysql.Connection, circle_id: int, user_id: int, data: dict[str, Any]
+) -> tuple[int, bool]:
     data = dict(data)
     personal = data.pop("personal", False)
     if data.get("unit_price") is not None:
         data["price"] = _line_price(data["unit_price"], data.get("quantity"))
-    await validate_category(conn, m.circle_id, data.get("category_id"))
-    row_data = {**data, "circle_id": m.circle_id, "created_by": m.user_id}
+    await validate_category(conn, circle_id, data.get("category_id"))
+    row_data = {**data, "circle_id": circle_id, "created_by": user_id}
     if personal:
-        row_data |= {"source": "personal", "status": "assigned", "assignee_id": m.user_id, "assigned_at": utcnow()}
+        row_data |= {"source": "personal", "status": "assigned", "assignee_id": user_id, "assigned_at": utcnow()}
     return await repo.create_item(conn, row_data), personal
 
 
@@ -341,3 +355,163 @@ async def _on_member_removed(conn: aiomysql.Connection, *, circle_id: int, user_
     if reason in ("left", "removed"):
         # Their personal wishes have no owner in this circle any more.
         await repo.set_cancelled(conn, await repo.personal_assigned_ids(conn, circle_id, user_id))
+
+
+# --- suggestions -------------------------------------------------------------
+
+
+async def suggestions(m: Membership, query: str | None, limit: int) -> list[SuggestionOut]:
+    q = (query or "").strip() or None
+    async with db.connection() as conn:
+        rows = await repo.suggestions(conn, m.circle_id, m.user_id, q, limit)
+    return [
+        SuggestionOut(
+            title=r["title"],
+            item_type=r["item_type"],
+            quantity=r["quantity"],
+            unit=r["unit"],
+            category_id=r["category_id"],
+            price=r["price"],
+            unit_price=r["unit_price"],
+            preferred_place=r["preferred_place"],
+            times=int(r["times"]),
+            in_list=bool(r["in_list"]),
+        )
+        for r in rows
+    ]
+
+
+async def sync_version(m: Membership) -> str:
+    """Changes whenever the list, expenses, settlements, members or circle settings change."""
+    from app.modules.circles import service as circles_service  # local imports: avoid cycles
+    from app.modules.expenses import service as expenses_service
+
+    async with db.connection() as conn:
+        parts = [
+            await repo.sync_stamp(conn, m.circle_id),
+            await expenses_service.sync_stamp(conn, m.circle_id),
+            str(await circles_service.get_circle(conn, m.circle_id)),
+            str(await circles_service.members_joined(conn, m.circle_id)),
+        ]
+    return hashlib.blake2b("|".join(parts).encode(), digest_size=8).hexdigest()
+
+
+# --- repeating items ---------------------------------------------------------
+
+ITEM_FIELDS = ("title", "item_type", "quantity", "unit", "category_id", "note", "unit_price", "preferred_place")
+
+
+def _rule_can_edit(m: Membership, row: dict[str, Any]) -> bool:
+    return row["created_by"] == m.user_id or m.is_manager
+
+
+async def _recurring_out(conn: aiomysql.Connection, m: Membership, rows: list[dict[str, Any]]) -> list[RecurringOut]:
+    people = await users_service.people(conn, m.user_id, [r["created_by"] for r in rows])
+    categories = await repo.categories_by_ids(conn, sorted({r["category_id"] for r in rows if r["category_id"]}))
+    return [
+        RecurringOut(
+            id=r["id"],
+            title=r["title"],
+            item_type=r["item_type"],
+            quantity=r["quantity"],
+            unit=r["unit"],
+            category=category_out(categories[r["category_id"]]) if r["category_id"] in categories else None,
+            price=r["price"],
+            unit_price=r["unit_price"],
+            preferred_place=r["preferred_place"],
+            personal=bool(r["personal"]),
+            period=r["period"],
+            every_n=r["every_n"],
+            next_run_on=r["next_run_on"],
+            is_active=bool(r["is_active"]),
+            created_by=people.get(r["created_by"]),
+            can_edit=_rule_can_edit(m, r),
+        )
+        for r in rows
+        # Someone else's personal routine is private.
+        if not r["personal"] or r["created_by"] == m.user_id
+    ]
+
+
+def _rule_item(rule: dict[str, Any]) -> dict[str, Any]:
+    data = {k: rule[k] for k in ITEM_FIELDS}
+    if rule["unit_price"] is None:
+        data["price"] = rule["price"]
+    data["personal"] = bool(rule["personal"])
+    return data
+
+
+async def list_recurring(m: Membership) -> list[RecurringOut]:
+    async with db.connection() as conn:
+        return await _recurring_out(conn, m, await repo.list_recurring(conn, m.circle_id))
+
+
+async def create_recurring(m: Membership, data: dict[str, Any]) -> RecurringOut:
+    data = dict(data)
+    create_now = data.pop("create_now")
+    start_on = data.pop("start_on") or localtime.today()
+    if data.get("unit_price") is not None:
+        data["price"] = None
+    async with db.transaction() as conn:
+        await validate_category(conn, m.circle_id, data.get("category_id"))
+        next_run = start_on
+        if create_now:
+            await _insert_for(conn, m.circle_id, m.user_id, _rule_item(data | {"personal": data["personal"]}))
+            next_run = localtime.add_period(max(start_on, localtime.today()), data["period"], data["every_n"])
+        rule_id = await repo.create_recurring(
+            conn, {**data, "circle_id": m.circle_id, "created_by": m.user_id, "next_run_on": next_run}
+        )
+        row = await repo.get_recurring(conn, m.circle_id, rule_id)
+        return (await _recurring_out(conn, m, [row]))[0]
+
+
+async def _editable_rule(conn: aiomysql.Connection, m: Membership, rule_id: int) -> dict[str, Any]:
+    row = await repo.get_recurring(conn, m.circle_id, rule_id, for_update=True)
+    if row is None or (row["personal"] and row["created_by"] != m.user_id):
+        raise NotFound("Повтор не найден", code="recurring_not_found")
+    if not _rule_can_edit(m, row):
+        raise Forbidden("Изменить может автор или администратор круга", code="recurring_forbidden")
+    return row
+
+
+async def update_recurring(m: Membership, rule_id: int, fields: dict[str, Any]) -> RecurringOut:
+    async with db.transaction() as conn:
+        await _editable_rule(conn, m, rule_id)
+        if "unit_price" in fields and fields["unit_price"] is not None:
+            fields["price"] = None
+        elif fields.get("price") is not None:
+            fields["unit_price"] = None
+        await repo.update_recurring(conn, rule_id, fields)
+        row = await repo.get_recurring(conn, m.circle_id, rule_id)
+        return (await _recurring_out(conn, m, [row]))[0]
+
+
+async def delete_recurring(m: Membership, rule_id: int) -> None:
+    async with db.transaction() as conn:
+        await _editable_rule(conn, m, rule_id)
+        await repo.delete_recurring(conn, rule_id)
+
+
+async def run_due_recurring(limit: int = 100) -> int:
+    """Worker job: add the items whose time has come. Returns how many rules were processed."""
+    today = localtime.today()
+    async with db.transaction() as conn:
+        rules = await repo.lease_due_recurring(conn, today, limit)
+        for rule in rules:
+            # Don't pile up: if the previous one is still in the list, just move on to the next date.
+            if not await repo.has_active_title(conn, rule["circle_id"], rule["title"]):
+                item_id, personal = await _insert_for(conn, rule["circle_id"], rule["created_by"], _rule_item(rule))
+                if not personal:
+                    await events.publish(
+                        conn,
+                        events.ITEMS_CREATED,
+                        circle_id=rule["circle_id"],
+                        item_ids=[item_id],
+                        user_id=rule["created_by"],
+                        urgent=False,
+                    )
+            next_run = rule["next_run_on"]
+            while next_run <= today:
+                next_run = localtime.add_period(next_run, rule["period"], rule["every_n"])
+            await repo.update_recurring(conn, rule["id"], {"next_run_on": next_run})
+    return len(rules)

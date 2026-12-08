@@ -25,6 +25,7 @@ JOIN_DECIDED = "circles.join_decided"  # circle_id, user_id, approved
 ITEMS_CREATED = "items.created"  # circle_id, item_ids, user_id, urgent
 ITEMS_CLAIMED = "items.claimed"  # circle_id, item_ids, user_id
 PURCHASE_COMPLETED = "expenses.purchase_completed"  # circle_id, expense_id, user_id, item_ids, returned_ids
+EXPENSE_ADDED = "expenses.added"  # circle_id, expense_id, user_id, amount (checkout or standalone)
 
 
 def subscribe(event: str) -> Callable[[Handler], Handler]:

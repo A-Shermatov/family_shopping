@@ -1,20 +1,24 @@
-"""Push notification worker: ``python -m app.worker``.
+"""Background worker: ``python -m app.worker``.
 
-Reads due rows from ``notification_outbox`` (SELECT ... FOR UPDATE SKIP LOCKED,
-so several workers can run at once) and delivers them through FCM.
+* Reads due rows from ``notification_outbox`` (SELECT ... FOR UPDATE SKIP LOCKED,
+  so several workers can run at once) and delivers them through FCM.
+* Once a minute adds repeating items whose day has come.
 """
 
 import asyncio
 import contextlib
 import logging
 import signal
+import time
 
 from app.core.config import get_settings
 from app.core.db import db
+from app.modules.items import service as items
 from app.modules.notifications import service as notifications
 from app.modules.notifications.push import make_sender
 
 log = logging.getLogger("app.worker")
+RECURRING_EVERY_SECONDS = 60
 
 
 async def run() -> None:
@@ -27,9 +31,18 @@ async def run() -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
 
-    log.info("Notification worker started (provider=%s)", settings.push_provider)
+    log.info("Worker started (push provider=%s)", settings.push_provider)
+    next_recurring = 0.0
     try:
         while not stop.is_set():
+            if time.monotonic() >= next_recurring:
+                next_recurring = time.monotonic() + RECURRING_EVERY_SECONDS
+                try:
+                    added = await items.run_due_recurring()
+                    if added:
+                        log.info("Repeating items processed: %s", added)
+                except Exception:
+                    log.exception("Repeating items failed")
             try:
                 processed = await notifications.deliver_batch(sender)
             except Exception:

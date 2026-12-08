@@ -27,6 +27,8 @@ from app.main import app
 from app.modules.auth.sms import console_sender
 
 TABLES_TO_CLEAN = [
+    "recurring_items",
+    "settlements",
     "notification_outbox",
     "device_tokens",
     "expense_items",

@@ -14,10 +14,15 @@ from app.core import events
 from app.core.config import get_settings
 from app.core.db import db
 from app.core.errors import BadRequest, Conflict, Forbidden, NotFound
+from app.core.localtime import month_bounds
 from app.core.security import to_naive_utc, utcnow
+from app.modules.circles import service as circles_service
 from app.modules.circles.deps import Membership
 from app.modules.expenses import repository as repo
 from app.modules.expenses.schemas import (
+    BalanceOut,
+    BalancesOut,
+    BudgetOut,
     CategoryTotal,
     CheckoutIn,
     CheckoutOut,
@@ -27,6 +32,9 @@ from app.modules.expenses.schemas import (
     MemberTotal,
     PlaceTotal,
     ReportSummary,
+    SettlementIn,
+    SettlementOut,
+    TransferOut,
     TypeSplit,
 )
 from app.modules.items import service as items_service
@@ -77,6 +85,7 @@ async def _expenses_out(conn: aiomysql.Connection, viewer_id: int, rows: list[di
             spent_at=r["spent_at"],
             note=r["note"],
             has_receipt=bool(r["receipt_path"]),
+            is_shared=bool(r["is_shared"]),
             lines=by_expense.get(r["id"], []),
             created_at=r["created_at"],
         )
@@ -141,6 +150,7 @@ async def checkout(m: Membership, body: CheckoutIn) -> CheckoutOut:
                 "place": body.place,
                 "spent_at": spent_at,
                 "note": body.note,
+                "is_shared": body.shared,
             },
         )
         if lines:
@@ -167,6 +177,9 @@ async def checkout(m: Membership, body: CheckoutIn) -> CheckoutOut:
             item_ids=[item_id for item_id, _ in lines],
             returned_ids=returned,
         )
+        await events.publish(
+            conn, events.EXPENSE_ADDED, circle_id=m.circle_id, expense_id=expense_id, user_id=m.user_id, amount=amount
+        )
         row = await repo.get_expense(conn, m.circle_id, expense_id)
         expense = (await _expenses_out(conn, m.user_id, [row]))[0]
     return CheckoutOut(expense=expense, returned_item_ids=returned, kept_personal_item_ids=kept_personal)
@@ -187,7 +200,16 @@ async def create_expense(m: Membership, body: ExpenseCreateIn) -> ExpenseOut:
                 "place": body.place,
                 "spent_at": _spent_at(body.spent_at),
                 "note": body.note,
+                "is_shared": body.shared,
             },
+        )
+        await events.publish(
+            conn,
+            events.EXPENSE_ADDED,
+            circle_id=m.circle_id,
+            expense_id=expense_id,
+            user_id=m.user_id,
+            amount=body.amount,
         )
         row = await repo.get_expense(conn, m.circle_id, expense_id)
         return (await _expenses_out(conn, m.user_id, [row]))[0]
@@ -402,6 +424,153 @@ def _csv_safe(value: str | None) -> str:
     if not value:
         return ""
     return "'" + value if value[0] in "=+-@\t\r" else value
+
+
+# --- budget ------------------------------------------------------------------
+
+
+async def month_spent(conn: aiomysql.Connection, circle_id: int) -> Decimal:
+    start, end = month_bounds()
+    return await repo.spent_between(conn, circle_id, start, end)
+
+
+async def budget_status(m: Membership) -> BudgetOut:
+    start, end = month_bounds()
+    async with db.connection() as conn:
+        circle = await circles_service.get_circle(conn, m.circle_id)
+        spent = await repo.spent_between(conn, m.circle_id, start, end)
+    return BudgetOut(
+        budget=circle["monthly_budget"] if circle else None,
+        spent=spent,
+        month_start=start,
+        month_end=end,
+        currency=m.currency,
+    )
+
+
+# --- who owes whom -----------------------------------------------------------
+
+CENT = Decimal("0.01")
+
+
+def compute_balances(
+    expenses: list[dict[str, Any]], members: list[dict[str, Any]], settlements: list[dict[str, Any]]
+) -> dict[int, Decimal]:
+    """Each shared expense is split equally between those who were members when it was made.
+
+    Positive balance: the others owe this person. A settlement «A gave B x» moves x from B's side to A's.
+    """
+    balance: dict[int, Decimal] = {mm["user_id"]: Decimal(0) for mm in members}
+    for e in expenses:
+        amount = Decimal(e["amount"])
+        payer = e["paid_by_user_id"]
+        sharers = [mm["user_id"] for mm in members if mm["joined_at"] <= e["spent_at"]] or [payer]
+        share = amount / len(sharers)
+        balance[payer] = balance.get(payer, Decimal(0)) + amount
+        for uid in sharers:
+            balance[uid] = balance.get(uid, Decimal(0)) - share
+    for s in settlements:
+        amount = Decimal(s["amount"])
+        balance[s["from_user_id"]] = balance.get(s["from_user_id"], Decimal(0)) + amount
+        balance[s["to_user_id"]] = balance.get(s["to_user_id"], Decimal(0)) - amount
+    return {uid: v.quantize(CENT) for uid, v in balance.items()}
+
+
+def simplify(balance: dict[int, Decimal]) -> list[tuple[int, int, Decimal]]:
+    """Fewest transfers: repeatedly match the biggest debtor with the biggest creditor."""
+    creditors = sorted(((v, u) for u, v in balance.items() if v >= CENT), reverse=True)
+    debtors = sorted(((-v, u) for u, v in balance.items() if v <= -CENT), reverse=True)
+    transfers: list[tuple[int, int, Decimal]] = []
+    ci = di = 0
+    cred = [[v, u] for v, u in creditors]
+    debt = [[v, u] for v, u in debtors]
+    while ci < len(cred) and di < len(debt):
+        amount = min(cred[ci][0], debt[di][0])
+        if amount >= CENT:
+            transfers.append((debt[di][1], cred[ci][1], amount))
+        cred[ci][0] -= amount
+        debt[di][0] -= amount
+        if cred[ci][0] < CENT:
+            ci += 1
+        if debt[di][0] < CENT:
+            di += 1
+    return transfers
+
+
+async def balances(m: Membership) -> BalancesOut:
+    async with db.connection() as conn:
+        circle = await circles_service.get_circle(conn, m.circle_id)
+        enabled = bool(circle and circle["track_balances"])
+        if not enabled:
+            return BalancesOut(enabled=False, currency=m.currency, balances=[], transfers=[], settlements=[])
+        members = await circles_service.members_joined(conn, m.circle_id)
+        expenses = await repo.shared_expenses(conn, m.circle_id)
+        settlements = await repo.list_settlements(conn, m.circle_id)
+        result = compute_balances(expenses, members, settlements)
+        transfers = simplify(result)
+        recent = settlements[:30]
+        ids = set(result) | {u for t in transfers for u in t[:2]}
+        ids |= {s["from_user_id"] for s in recent} | {s["to_user_id"] for s in recent}
+        people = await users_service.people(conn, m.user_id, sorted(ids))
+    return BalancesOut(
+        enabled=True,
+        currency=m.currency,
+        balances=sorted(
+            (BalanceOut(user=people.get(uid), amount=v) for uid, v in result.items()),
+            key=lambda b: b.amount,
+            reverse=True,
+        ),
+        transfers=[TransferOut(from_user=people.get(f), to_user=people.get(t), amount=a) for f, t, a in transfers],
+        settlements=[_settlement_out(m, s, people) for s in recent],
+    )
+
+
+def _settlement_out(m: Membership, s: dict[str, Any], people: dict[int, Any]) -> SettlementOut:
+    return SettlementOut(
+        id=s["id"],
+        from_user=people.get(s["from_user_id"]),
+        to_user=people.get(s["to_user_id"]),
+        amount=s["amount"],
+        note=s["note"],
+        created_at=s["created_at"],
+        can_delete=s["created_by"] == m.user_id or m.is_owner,
+    )
+
+
+async def add_settlement(m: Membership, body: SettlementIn) -> None:
+    from_id = body.from_user_id or m.user_id
+    if m.user_id not in (from_id, body.to_user_id):
+        raise Forbidden("Записать можно только свой перевод или перевод вам", code="settlement_not_yours")
+    if from_id == body.to_user_id:
+        raise BadRequest("Выберите другого участника", code="settlement_same_person")
+    async with db.transaction() as conn:
+        member_ids = {r["user_id"] for r in await circles_service.members_joined(conn, m.circle_id)}
+        if from_id not in member_ids or body.to_user_id not in member_ids:
+            raise NotFound("Участник не найден", code="member_not_found")
+        await repo.insert_settlement(
+            conn,
+            {
+                "circle_id": m.circle_id,
+                "from_user_id": from_id,
+                "to_user_id": body.to_user_id,
+                "amount": body.amount,
+                "note": body.note,
+                "created_by": m.user_id,
+            },
+        )
+
+
+async def delete_settlement(m: Membership, settlement_id: int) -> None:
+    async with db.transaction() as conn:
+        row = await repo.get_settlement(conn, m.circle_id, settlement_id)
+        if row is None:
+            raise NotFound("Запись не найдена", code="settlement_not_found")
+        if row["created_by"] != m.user_id and not m.is_owner:
+            raise Forbidden("Удалить может автор записи или владелец", code="settlement_forbidden")
+        await repo.delete_settlement(conn, settlement_id)
+
+
+sync_stamp = repo.sync_stamp
 
 
 # --- platform admin ----------------------------------------------------------

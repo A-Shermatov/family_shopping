@@ -7,6 +7,7 @@ The worker (``python -m app.worker``) delivers them.
 
 import json
 import logging
+from decimal import Decimal
 from typing import Any
 
 import aiomysql
@@ -15,6 +16,7 @@ from app.core import events
 from app.core.config import get_settings
 from app.core.db import db
 from app.modules.circles import service as circles_service
+from app.modules.expenses import service as expenses_service
 from app.modules.items import service as items_service
 from app.modules.notifications import repository as repo
 from app.modules.notifications.push import PushSender
@@ -156,6 +158,31 @@ async def _on_purchase(
             body_template="{name} купил(а): " + _titles(own),
             data={"type": "items_bought", "circle_id": circle_id, "expense_id": expense_id},
         )
+
+
+@events.subscribe(events.EXPENSE_ADDED)
+async def _on_expense_added(
+    conn: aiomysql.Connection, *, circle_id: int, expense_id: int, user_id: int, amount: Decimal
+) -> None:
+    """Warn those who see reports when this month's spending passes 80% and 100% of the budget."""
+    circle = await circles_service.get_circle(conn, circle_id)
+    budget = circle["monthly_budget"] if circle else None
+    if not budget:
+        return
+    after = await expenses_service.month_spent(conn, circle_id)
+    before = after - Decimal(amount)
+    for share, text in ((Decimal(1), "Бюджет месяца превышен"), (Decimal("0.8"), "Потрачено 80% бюджета")):
+        limit = budget * share
+        if before < limit <= after:
+            await notify(
+                conn,
+                await circles_service.report_viewer_ids(conn, circle_id),
+                kind="budget",
+                title=circle["name"],
+                body=f"{text}: {after:.2f} из {budget:.2f} {circle['currency']}",
+                data={"type": "budget", "circle_id": circle_id},
+            )
+            break
 
 
 @events.subscribe(events.JOIN_REQUESTED)

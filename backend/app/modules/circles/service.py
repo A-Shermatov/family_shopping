@@ -28,6 +28,15 @@ async def active_member_ids(conn: aiomysql.Connection, circle_id: int) -> list[i
     return await repo.active_member_ids(conn, circle_id)
 
 
+async def members_joined(conn: aiomysql.Connection, circle_id: int) -> list[dict[str, Any]]:
+    """Every current member with the moment they joined (used to split shared expenses)."""
+    return await repo.members_joined(conn, circle_id)
+
+
+async def report_viewer_ids(conn: aiomysql.Connection, circle_id: int) -> list[int]:
+    return await repo.report_viewer_ids(conn, circle_id)
+
+
 async def manager_ids(conn: aiomysql.Connection, circle_id: int) -> list[int]:
     return await repo.active_member_ids(conn, circle_id, roles=("owner", "admin"))
 
@@ -44,6 +53,8 @@ def _circle_out(row: dict[str, Any]) -> CircleOut:
         can_view_reports=row["role"] == "owner" or bool(row["can_view_reports"]),
         can_manage_requests=row["role"] in ("owner", "admin"),
         members_count=int(row["members_count"]),
+        monthly_budget=row["monthly_budget"],
+        track_balances=bool(row["track_balances"]),
         created_at=row["created_at"],
     )
 
@@ -73,6 +84,8 @@ async def get_my_circle(user_id: int, circle_id: int) -> CircleOut:
 
 
 async def update_circle(m: Membership, fields: dict[str, Any]) -> CircleOut:
+    # name / currency / track_balances can't be cleared; the budget can (null = no budget).
+    fields = {k: v for k, v in fields.items() if v is not None or k == "monthly_budget"}
     if "currency" in fields and fields["currency"] != m.currency:
         from app.modules.expenses import service as expenses_service  # local import: avoids a cycle
 

@@ -8,7 +8,7 @@ from app.core.db import execute, execute_many, fetch_all, fetch_one, fetch_value
 
 EXPENSE_COLUMNS = (
     "id, circle_id, paid_by_user_id, title, amount, currency, category_id, place, receipt_path, spent_at, note, "
-    "is_deleted, created_at"
+    "is_shared, is_deleted, created_at"
 )
 
 
@@ -201,3 +201,71 @@ async def admin_soft_delete(conn: aiomysql.Connection, expense_id: int) -> int:
     return await execute(
         conn, "UPDATE expenses SET is_deleted = TRUE WHERE id = %s AND is_deleted = FALSE", (expense_id,)
     )
+
+
+# --- budget, balances, settlements ---------------------------------------------
+
+
+async def spent_between(conn: aiomysql.Connection, circle_id: int, dfrom: datetime, dto: datetime) -> Decimal:
+    value = await fetch_value(
+        conn,
+        "SELECT COALESCE(SUM(amount), 0) FROM expenses "
+        "WHERE circle_id = %s AND is_deleted = FALSE AND spent_at >= %s AND spent_at < %s",
+        (circle_id, dfrom, dto),
+    )
+    return Decimal(value or 0)
+
+
+async def shared_expenses(conn: aiomysql.Connection, circle_id: int) -> list[dict[str, Any]]:
+    return await fetch_all(
+        conn,
+        "SELECT paid_by_user_id, amount, spent_at FROM expenses "
+        "WHERE circle_id = %s AND is_deleted = FALSE AND is_shared = TRUE",
+        (circle_id,),
+    )
+
+
+SETTLEMENT_COLUMNS = "id, circle_id, from_user_id, to_user_id, amount, note, created_by, created_at"
+
+
+async def insert_settlement(conn: aiomysql.Connection, data: dict[str, Any]) -> int:
+    cols = list(data.keys())
+    return await insert(
+        conn,
+        f"INSERT INTO settlements ({', '.join(cols)}) VALUES ({placeholders(cols)})",
+        tuple(data[c] for c in cols),
+    )
+
+
+async def list_settlements(conn: aiomysql.Connection, circle_id: int, limit: int | None = None) -> list[dict[str, Any]]:
+    sql = f"SELECT {SETTLEMENT_COLUMNS} FROM settlements WHERE circle_id = %s AND is_deleted = FALSE ORDER BY id DESC"
+    params: tuple[Any, ...] = (circle_id,)
+    if limit is not None:
+        sql += " LIMIT %s"
+        params = (circle_id, limit)
+    return await fetch_all(conn, sql, params)
+
+
+async def get_settlement(conn: aiomysql.Connection, circle_id: int, settlement_id: int) -> dict[str, Any] | None:
+    return await fetch_one(
+        conn,
+        f"SELECT {SETTLEMENT_COLUMNS} FROM settlements "
+        "WHERE id = %s AND circle_id = %s AND is_deleted = FALSE FOR UPDATE",
+        (settlement_id, circle_id),
+    )
+
+
+async def delete_settlement(conn: aiomysql.Connection, settlement_id: int) -> None:
+    await execute(conn, "UPDATE settlements SET is_deleted = TRUE WHERE id = %s", (settlement_id,))
+
+
+async def sync_stamp(conn: aiomysql.Connection, circle_id: int) -> str:
+    row = await fetch_one(
+        conn,
+        "SELECT (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(id), 0), ':', SUM(is_deleted)) FROM expenses "
+        "        WHERE circle_id = %s) AS e, "
+        "       (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(id), 0), ':', SUM(is_deleted)) FROM settlements "
+        "        WHERE circle_id = %s) AS s",
+        (circle_id, circle_id),
+    )
+    return f"{row['e'] if row else ''}|{row['s'] if row else ''}"

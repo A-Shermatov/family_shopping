@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     fcm_project_id: str | None = None
     fcm_credentials_file: str | None = None
     worker_poll_seconds: float = 2.0
+    # Local time zone of the families: month boundaries for budgets, «today» for repeating items.
+    app_timezone: str = "Asia/Dushanbe"
     worker_batch_size: int = 50
 
     # Base URL used in invite deep links: {public_app_url}/join/{code}

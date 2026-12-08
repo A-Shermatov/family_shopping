@@ -62,7 +62,7 @@ async def get_circle(m: Member) -> CircleOut:
 
 @router.patch("/{circle_id}", response_model=CircleOut)
 async def update_circle(body: CircleUpdateIn, m: Owner) -> CircleOut:
-    return await service.update_circle(m, body.model_dump(exclude_none=True))
+    return await service.update_circle(m, body.model_dump(exclude_unset=True))
 
 
 @router.delete("/{circle_id}", response_model=OkResponse)

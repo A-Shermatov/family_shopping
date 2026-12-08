@@ -15,14 +15,18 @@ async def create_circle(conn: aiomysql.Connection, name: str, currency: str, own
 
 
 async def get_circle(conn: aiomysql.Connection, circle_id: int, for_update: bool = False) -> dict[str, Any] | None:
-    sql = "SELECT id, name, currency, owner_id, is_archived, created_at FROM circles WHERE id = %s"
+    sql = (
+        "SELECT id, name, currency, monthly_budget, track_balances, owner_id, is_archived, created_at "
+        "FROM circles WHERE id = %s"
+    )
     if for_update:
         sql += " FOR UPDATE"
     return await fetch_one(conn, sql, (circle_id,))
 
 
 async def update_circle(conn: aiomysql.Connection, circle_id: int, fields: dict[str, Any]) -> None:
-    cols = [k for k in fields if k in {"name", "currency", "is_archived", "owner_id"}]
+    allowed = {"name", "currency", "monthly_budget", "track_balances", "is_archived", "owner_id"}
+    cols = [k for k in fields if k in allowed]
     if not cols:
         return
     assignments = ", ".join(f"{c} = %s" for c in cols)
@@ -32,7 +36,8 @@ async def update_circle(conn: aiomysql.Connection, circle_id: int, fields: dict[
 async def list_user_circles(conn: aiomysql.Connection, user_id: int) -> list[dict[str, Any]]:
     return await fetch_all(
         conn,
-        "SELECT c.id, c.name, c.currency, c.created_at, cm.role, cm.can_view_reports, cm.blocked_until, "
+        "SELECT c.id, c.name, c.currency, c.monthly_budget, c.track_balances, c.created_at, "
+        "cm.role, cm.can_view_reports, cm.blocked_until, "
         "(SELECT COUNT(*) FROM circle_members x WHERE x.circle_id = c.id) AS members_count "
         "FROM circle_members cm JOIN circles c ON c.id = cm.circle_id "
         "WHERE cm.user_id = %s AND c.is_archived = FALSE ORDER BY cm.joined_at",
@@ -77,6 +82,12 @@ async def get_membership(
     return await fetch_one(conn, sql, (circle_id, user_id))
 
 
+async def members_joined(conn: aiomysql.Connection, circle_id: int) -> list[dict[str, Any]]:
+    return await fetch_all(
+        conn, "SELECT user_id, joined_at FROM circle_members WHERE circle_id = %s ORDER BY joined_at", (circle_id,)
+    )
+
+
 async def list_members(conn: aiomysql.Connection, circle_id: int) -> list[dict[str, Any]]:
     return await fetch_all(
         conn,
@@ -102,6 +113,16 @@ async def active_member_ids(
         sql += f" AND role IN ({placeholders(roles)})"
         params += list(roles)
     return [r["user_id"] for r in await fetch_all(conn, sql, tuple(params))]
+
+
+async def report_viewer_ids(conn: aiomysql.Connection, circle_id: int) -> list[int]:
+    rows = await fetch_all(
+        conn,
+        "SELECT user_id FROM circle_members WHERE circle_id = %s AND (role = 'owner' OR can_view_reports = TRUE) "
+        "AND (blocked_until IS NULL OR blocked_until <= NOW(6))",
+        (circle_id,),
+    )
+    return [r["user_id"] for r in rows]
 
 
 async def set_role(conn: aiomysql.Connection, circle_id: int, user_id: int, role: str) -> None:

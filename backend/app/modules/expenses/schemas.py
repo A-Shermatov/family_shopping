@@ -33,6 +33,7 @@ class CheckoutIn(ApiModel):
     category_id: int | None = None
     title: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=500)
+    shared: bool = Field(default=True, description="Общий расход: делится поровну между участниками круга")
     return_unpurchased: bool = Field(
         default=True, description="Вернуть неотмеченные позиции из «моего списка» в общий список (с пометкой переноса)"
     )
@@ -56,6 +57,7 @@ class ExpenseCreateIn(ApiModel):
     category_id: int | None = None
     title: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=500)
+    shared: bool = True
 
 
 class ExpenseLineOut(ApiModel):
@@ -77,6 +79,7 @@ class ExpenseOut(ApiModel):
     spent_at: UtcDateTime
     note: str | None
     has_receipt: bool
+    is_shared: bool
     lines: list[ExpenseLineOut]
     created_at: UtcDateTime
 
@@ -122,3 +125,47 @@ class ReportSummary(ApiModel):
     by_category: list[CategoryTotal]
     by_member: list[MemberTotal]
     by_place: list[PlaceTotal]
+
+
+class BudgetOut(ApiModel):
+    budget: Money | None
+    spent: Money
+    month_start: UtcDateTime
+    month_end: UtcDateTime
+    currency: str
+
+
+class BalanceOut(ApiModel):
+    user: PersonRef | None
+    amount: Money = Field(description="> 0 — ему должны, < 0 — он должен")
+
+
+class TransferOut(ApiModel):
+    from_user: PersonRef | None
+    to_user: PersonRef | None
+    amount: Money
+
+
+class SettlementIn(ApiModel):
+    to_user_id: int
+    from_user_id: int | None = Field(default=None, description="По умолчанию — я. Можно записать «мне вернули»")
+    amount: PositiveMoney
+    note: str | None = Field(default=None, max_length=255)
+
+
+class SettlementOut(ApiModel):
+    id: int
+    from_user: PersonRef | None
+    to_user: PersonRef | None
+    amount: Money
+    note: str | None
+    created_at: UtcDateTime
+    can_delete: bool
+
+
+class BalancesOut(ApiModel):
+    enabled: bool
+    currency: str
+    balances: list[BalanceOut]
+    transfers: list[TransferOut] = Field(description="Как рассчитаться меньшим числом переводов")
+    settlements: list[SettlementOut]

@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.core.schemas import ApiModel, UtcDateTime
+from app.core.schemas import ApiModel, Money, UtcDateTime
 from app.modules.users.schemas import PersonRef
 
 Role = Literal["owner", "admin", "member"]
@@ -17,6 +17,8 @@ class CircleCreateIn(ApiModel):
 class CircleUpdateIn(ApiModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    monthly_budget: Money | None = Field(default=None, description="Бюджет на месяц; null — без бюджета")
+    track_balances: bool | None = Field(default=None, description="Считать, кто кому должен")
 
 
 class CircleOut(ApiModel):
@@ -27,6 +29,8 @@ class CircleOut(ApiModel):
     can_view_reports: bool
     can_manage_requests: bool
     members_count: int
+    monthly_budget: Money | None
+    track_balances: bool
     created_at: UtcDateTime
 
 

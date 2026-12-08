@@ -263,3 +263,134 @@ async def revert_purchased(conn: aiomysql.Connection, item_ids: list[int]) -> No
         f"purchased_at = NULL WHERE id IN ({ids}) AND status = 'purchased'",
         tuple(item_ids),
     )
+
+
+# --- suggestions («часто покупаете») -----------------------------------------
+
+
+async def suggestions(
+    conn: aiomysql.Connection, circle_id: int, viewer_id: int, query: str | None, limit: int
+) -> list[dict[str, Any]]:
+    """Titles used in this circle, most frequent first, with what was entered the last time.
+
+    Other members' personal wishes stay private.
+    """
+    where = "circle_id = %s AND status <> 'cancelled' AND (source <> 'personal' OR created_by = %s)"
+    params: list[Any] = [circle_id, viewer_id]
+    if query:
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        where += " AND title LIKE %s"
+        params.append(f"%{escaped}%")
+    sql = f"""
+        SELECT title, item_type, quantity, unit, category_id, price, unit_price, preferred_place, times, in_list
+        FROM (
+            SELECT title, item_type, quantity, unit, category_id, price, unit_price, preferred_place,
+                   COUNT(*) OVER w AS times,
+                   SUM(status IN ('open', 'assigned')) OVER w AS in_list,
+                   ROW_NUMBER() OVER (PARTITION BY LOWER(title) ORDER BY id DESC) AS rn,
+                   MAX(id) OVER w AS last_id
+            FROM items WHERE {where}
+            WINDOW w AS (PARTITION BY LOWER(title))
+        ) t
+        WHERE rn = 1
+        ORDER BY {"LOWER(title) LIKE %s DESC, " if query else ""}times DESC, last_id DESC
+        LIMIT %s
+    """
+    if query:
+        params.append(query.lower().replace("%", "").replace("_", "") + "%")
+    params.append(limit)
+    return await fetch_all(conn, sql, tuple(params))
+
+
+async def has_active_title(conn: aiomysql.Connection, circle_id: int, title: str) -> bool:
+    row = await fetch_one(
+        conn,
+        "SELECT id FROM items WHERE circle_id = %s AND LOWER(title) = LOWER(%s) AND status IN ('open', 'assigned') "
+        "LIMIT 1",
+        (circle_id, title),
+    )
+    return row is not None
+
+
+async def sync_stamp(conn: aiomysql.Connection, circle_id: int) -> str:
+    row = await fetch_one(
+        conn, "SELECT COUNT(*) AS n, MAX(updated_at) AS t FROM items WHERE circle_id = %s", (circle_id,)
+    )
+    return f"{row['n']}:{row['t']}" if row else ""
+
+
+# --- repeating items -----------------------------------------------------------
+
+RECURRING_COLUMNS = (
+    "id, circle_id, created_by, title, item_type, quantity, unit, category_id, note, price, unit_price, "
+    "preferred_place, personal, period, every_n, next_run_on, is_active, created_at"
+)
+RECURRING_FIELDS = {
+    "title",
+    "item_type",
+    "quantity",
+    "unit",
+    "category_id",
+    "note",
+    "price",
+    "unit_price",
+    "preferred_place",
+    "personal",
+    "period",
+    "every_n",
+    "next_run_on",
+    "is_active",
+}
+
+
+async def create_recurring(conn: aiomysql.Connection, data: dict[str, Any]) -> int:
+    cols = list(data.keys())
+    return await insert(
+        conn,
+        f"INSERT INTO recurring_items ({', '.join(cols)}) VALUES ({placeholders(cols)})",
+        tuple(data[c] for c in cols),
+    )
+
+
+async def list_recurring(conn: aiomysql.Connection, circle_id: int) -> list[dict[str, Any]]:
+    return await fetch_all(
+        conn,
+        f"SELECT {RECURRING_COLUMNS} FROM recurring_items WHERE circle_id = %s ORDER BY is_active DESC, next_run_on",
+        (circle_id,),
+    )
+
+
+async def get_recurring(
+    conn: aiomysql.Connection, circle_id: int, rule_id: int, for_update: bool = False
+) -> dict[str, Any] | None:
+    sql = f"SELECT {RECURRING_COLUMNS} FROM recurring_items WHERE id = %s AND circle_id = %s"
+    if for_update:
+        sql += " FOR UPDATE"
+    return await fetch_one(conn, sql, (rule_id, circle_id))
+
+
+async def update_recurring(conn: aiomysql.Connection, rule_id: int, fields: dict[str, Any]) -> None:
+    cols = [k for k in fields if k in RECURRING_FIELDS]
+    if not cols:
+        return
+    assignments = ", ".join(f"{c} = %s" for c in cols)
+    await execute(
+        conn, f"UPDATE recurring_items SET {assignments} WHERE id = %s", (*[fields[c] for c in cols], rule_id)
+    )
+
+
+async def delete_recurring(conn: aiomysql.Connection, rule_id: int) -> None:
+    await execute(conn, "DELETE FROM recurring_items WHERE id = %s", (rule_id,))
+
+
+async def lease_due_recurring(conn: aiomysql.Connection, today: Any, limit: int) -> list[dict[str, Any]]:
+    """Due rules of active circles, locked so that several workers never add the same item twice."""
+    return await fetch_all(
+        conn,
+        f"SELECT {', '.join('r.' + c.strip() for c in RECURRING_COLUMNS.split(','))} "
+        "FROM recurring_items r JOIN circles c ON c.id = r.circle_id "
+        "JOIN circle_members cm ON cm.circle_id = r.circle_id AND cm.user_id = r.created_by "
+        "WHERE r.is_active = TRUE AND r.next_run_on <= %s AND c.is_archived = FALSE "
+        "ORDER BY r.next_run_on LIMIT %s FOR UPDATE OF r SKIP LOCKED",
+        (today, limit),
+    )

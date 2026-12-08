@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -103,3 +104,71 @@ class UnavailableItem(ApiModel):
 class ClaimOut(ApiModel):
     claimed: list[ItemOut]
     unavailable: list[UnavailableItem]
+
+
+class SuggestionOut(ApiModel):
+    title: str
+    item_type: ItemType
+    quantity: Decimal | None
+    unit: str | None
+    category_id: int | None
+    price: Money | None
+    unit_price: Money | None
+    preferred_place: str | None
+    times: int = Field(description="Сколько раз добавляли")
+    in_list: bool = Field(description="Уже есть в списке")
+
+
+Period = Literal["day", "week", "month"]
+
+
+class RecurringIn(ApiModel):
+    title: str = Field(min_length=1, max_length=200)
+    item_type: ItemType = "product"
+    quantity: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=3)
+    unit: str | None = Field(default=None, max_length=20)
+    category_id: int | None = None
+    note: str | None = Field(default=None, max_length=500)
+    price: Money | None = None
+    unit_price: Money | None = None
+    preferred_place: str | None = Field(default=None, max_length=120)
+    personal: bool = False
+    period: Period
+    every_n: int = Field(default=1, ge=1, le=365)
+    start_on: date | None = Field(default=None, description="Первый раз; по умолчанию — сегодня")
+    create_now: bool = Field(default=True, description="Сразу добавить позицию в список")
+
+
+class RecurringUpdateIn(ApiModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    quantity: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=3)
+    unit: str | None = Field(default=None, max_length=20)
+    price: Money | None = None
+    unit_price: Money | None = None
+    period: Period | None = None
+    every_n: int | None = Field(default=None, ge=1, le=365)
+    next_run_on: date | None = None
+    is_active: bool | None = None
+
+
+class RecurringOut(ApiModel):
+    id: int
+    title: str
+    item_type: ItemType
+    quantity: Decimal | None
+    unit: str | None
+    category: CategoryOut | None
+    price: Money | None
+    unit_price: Money | None
+    preferred_place: str | None
+    personal: bool
+    period: Period
+    every_n: int
+    next_run_on: date
+    is_active: bool
+    created_by: PersonRef | None
+    can_edit: bool
+
+
+class SyncOut(ApiModel):
+    version: str = Field(description="Меняется при любом изменении списка, расходов или участников")

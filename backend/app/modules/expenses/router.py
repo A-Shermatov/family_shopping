@@ -7,7 +7,16 @@ from fastapi.responses import FileResponse, Response
 from app.core.schemas import OkResponse, Page
 from app.modules.circles.deps import Member, ReportsViewer
 from app.modules.expenses import service
-from app.modules.expenses.schemas import CheckoutIn, CheckoutOut, ExpenseCreateIn, ExpenseOut, ReportSummary
+from app.modules.expenses.schemas import (
+    BalancesOut,
+    BudgetOut,
+    CheckoutIn,
+    CheckoutOut,
+    ExpenseCreateIn,
+    ExpenseOut,
+    ReportSummary,
+    SettlementIn,
+)
 
 router = APIRouter(prefix="/circles/{circle_id}", tags=["expenses"])
 
@@ -75,3 +84,28 @@ async def export_csv(m: ReportsViewer, date_from: datetime | None = None, date_t
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="expenses_circle_{m.circle_id}.csv"'},
     )
+
+
+@router.get("/budget", response_model=BudgetOut)
+async def budget(m: ReportsViewer) -> BudgetOut:
+    """Budget for the current month (local time) and how much is already spent."""
+    return await service.budget_status(m)
+
+
+@router.get("/balances", response_model=BalancesOut)
+async def balances(m: Member) -> BalancesOut:
+    """Who owes whom for shared expenses (when the owner turned it on)."""
+    return await service.balances(m)
+
+
+@router.post("/settlements", response_model=OkResponse, status_code=status.HTTP_201_CREATED)
+async def add_settlement(body: SettlementIn, m: Member) -> OkResponse:
+    """Record money handed over between members («я вернул», «мне вернули»)."""
+    await service.add_settlement(m, body)
+    return OkResponse()
+
+
+@router.delete("/settlements/{settlement_id}", response_model=OkResponse)
+async def delete_settlement(settlement_id: int, m: Member) -> OkResponse:
+    await service.delete_settlement(m, settlement_id)
+    return OkResponse()

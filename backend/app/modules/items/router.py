@@ -14,6 +14,11 @@ from app.modules.items.schemas import (
     ItemIdsIn,
     ItemOut,
     ItemUpdateIn,
+    RecurringIn,
+    RecurringOut,
+    RecurringUpdateIn,
+    SuggestionOut,
+    SyncOut,
 )
 
 router = APIRouter(prefix="/circles/{circle_id}", tags=["items"])
@@ -58,6 +63,42 @@ async def list_items(
 @router.post("/items", response_model=ItemOut, status_code=status.HTTP_201_CREATED)
 async def create_item(body: ItemCreateIn, m: Member) -> ItemOut:
     return await service.create_item(m, body.model_dump())
+
+
+@router.get("/items/suggestions", response_model=list[SuggestionOut])
+async def suggestions(
+    m: Member, q: Annotated[str | None, Query(max_length=100)] = None, limit: Annotated[int, Query(ge=1, le=50)] = 12
+) -> list[SuggestionOut]:
+    """«Часто покупаете»: what this circle adds most often (with the last quantity, unit and price)."""
+    return await service.suggestions(m, q, limit)
+
+
+@router.get("/sync", response_model=SyncOut)
+async def sync(m: Member) -> SyncOut:
+    """Cheap change marker: the app polls it and reloads only when the version changes."""
+    return SyncOut(version=await service.sync_version(m))
+
+
+@router.get("/recurring", response_model=list[RecurringOut])
+async def list_recurring(m: Member) -> list[RecurringOut]:
+    return await service.list_recurring(m)
+
+
+@router.post("/recurring", response_model=RecurringOut, status_code=status.HTTP_201_CREATED)
+async def create_recurring(body: RecurringIn, m: Member) -> RecurringOut:
+    """Repeat a purchase or a payment every N days / weeks / months."""
+    return await service.create_recurring(m, body.model_dump())
+
+
+@router.patch("/recurring/{rule_id}", response_model=RecurringOut)
+async def update_recurring(rule_id: int, body: RecurringUpdateIn, m: Member) -> RecurringOut:
+    return await service.update_recurring(m, rule_id, body.model_dump(exclude_unset=True))
+
+
+@router.delete("/recurring/{rule_id}", response_model=OkResponse)
+async def delete_recurring(rule_id: int, m: Member) -> OkResponse:
+    await service.delete_recurring(m, rule_id)
+    return OkResponse()
 
 
 @router.post("/items/batch", response_model=list[ItemOut], status_code=status.HTTP_201_CREATED)
