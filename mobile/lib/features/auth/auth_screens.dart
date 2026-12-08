@@ -1,0 +1,391 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/format.dart';
+import '../../core/widgets/common.dart';
+import '../circles/circles_data.dart';
+import 'auth_controller.dart';
+
+class _AuthLayout extends StatelessWidget {
+  const _AuthLayout({required this.title, required this.subtitle, required this.children, this.showBack = false});
+
+  final String title;
+  final String subtitle;
+  final List<Widget> children;
+  final bool showBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Scaffold(
+      appBar: showBack ? AppBar() : null,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(color: c.acc, borderRadius: BorderRadius.circular(18)),
+              child: Icon(Icons.shopping_bag_outlined, color: c.accFg, size: 28),
+            ),
+            const SizedBox(height: 20),
+            Text(title, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -.4)),
+            const SizedBox(height: 6),
+            Text(subtitle, style: TextStyle(color: c.muted, fontSize: 15)),
+            const SizedBox(height: 24),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class PhoneField extends StatelessWidget {
+  const PhoneField({super.key, required this.controller, this.enabled = true});
+
+  final TextEditingController controller;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      enabled: enabled,
+      keyboardType: TextInputType.phone,
+      autofillHints: const [AutofillHints.telephoneNumber],
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ()-]'))],
+      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+      decoration: const InputDecoration(labelText: 'Номер телефона', hintText: '90 123 45 67', prefixText: '+992 '),
+    );
+  }
+}
+
+String _phoneForApi(String input) {
+  final digits = input.trim();
+  if (digits.startsWith('+')) return digits;
+  return '+992 $digits';
+}
+
+class PasswordField extends StatefulWidget {
+  const PasswordField({super.key, required this.controller, this.label = 'Пароль', this.newPassword = false});
+
+  final TextEditingController controller;
+  final String label;
+  final bool newPassword;
+
+  @override
+  State<PasswordField> createState() => _PasswordFieldState();
+}
+
+class _PasswordFieldState extends State<PasswordField> {
+  bool _hidden = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: widget.controller,
+      obscureText: _hidden,
+      autofillHints: [widget.newPassword ? AutofillHints.newPassword : AutofillHints.password],
+      decoration: InputDecoration(
+        labelText: widget.label,
+        helperText: widget.newPassword ? 'Не короче 8 символов' : null,
+        suffixIcon: IconButton(
+          tooltip: _hidden ? 'Показать пароль' : 'Скрыть пароль',
+          icon: Icon(_hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+          onPressed: () => setState(() => _hidden = !_hidden),
+        ),
+      ),
+    );
+  }
+}
+
+// --- login -------------------------------------------------------------------
+
+class LoginScreen extends ConsumerStatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends ConsumerState<LoginScreen> {
+  final _phone = TextEditingController();
+  final _password = TextEditingController();
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _AuthLayout(
+      title: 'Вход',
+      subtitle: 'Общий список покупок для вашей семьи',
+      children: [
+        AutofillGroup(
+          child: Column(
+            children: [
+              PhoneField(controller: _phone),
+              const SizedBox(height: 12),
+              PasswordField(controller: _password),
+            ],
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(onPressed: () => context.push('/auth/reset'), child: const Text('Забыли пароль?')),
+        ),
+        const SizedBox(height: 8),
+        BusyButton(
+          label: 'Войти',
+          onPressed: () => ref.read(authControllerProvider.notifier).login(_phoneForApi(_phone.text), _password.text),
+        ),
+        const SizedBox(height: 16),
+        Center(
+          child: TextButton(onPressed: () => context.push('/auth/register'), child: const Text('Нет аккаунта? Зарегистрироваться')),
+        ),
+      ],
+    );
+  }
+}
+
+// --- registration ------------------------------------------------------------
+
+class RegisterScreen extends ConsumerStatefulWidget {
+  const RegisterScreen({super.key});
+
+  @override
+  ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
+}
+
+class _RegisterScreenState extends ConsumerState<RegisterScreen> {
+  final _phone = TextEditingController();
+  final _code = TextEditingController();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  String? _sentTo;
+
+  @override
+  void dispose() {
+    for (final c in [_phone, _code, _name, _email, _password]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _sendCode() async {
+    final phone = await ref.read(authControllerProvider.notifier).requestCode(_phoneForApi(_phone.text), register: true);
+    setState(() => _sentTo = phone);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sent = _sentTo;
+    if (sent == null) {
+      return _AuthLayout(
+        showBack: true,
+        title: 'Регистрация',
+        subtitle: 'Пришлём SMS с кодом на этот номер',
+        children: [
+          PhoneField(controller: _phone),
+          const SizedBox(height: 20),
+          BusyButton(label: 'Получить код', onPressed: _sendCode),
+        ],
+      );
+    }
+    return _AuthLayout(
+      showBack: true,
+      title: 'Почти готово',
+      subtitle: 'Код отправлен на ${formatPhone(sent)}',
+      children: [
+        CodeField(controller: _code, onResend: _sendCode),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _name,
+          textCapitalization: TextCapitalization.words,
+          autofillHints: const [AutofillHints.name],
+          decoration: const InputDecoration(labelText: 'Как вас зовут'),
+        ),
+        const SizedBox(height: 12),
+        PasswordField(controller: _password, label: 'Придумайте пароль', newPassword: true),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _email,
+          keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
+          decoration: const InputDecoration(labelText: 'Email (необязательно)'),
+        ),
+        const SizedBox(height: 20),
+        BusyButton(
+          label: 'Создать аккаунт',
+          onPressed: () => ref.read(authControllerProvider.notifier).register(
+                phone: sent,
+                code: _code.text.trim(),
+                name: _name.text.trim(),
+                password: _password.text,
+                email: _email.text.trim(),
+              ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 6-digit code input with a resend countdown.
+class CodeField extends StatefulWidget {
+  const CodeField({super.key, required this.controller, required this.onResend, this.seconds = 60});
+
+  final TextEditingController controller;
+  final Future<void> Function() onResend;
+  final int seconds;
+
+  @override
+  State<CodeField> createState() => _CodeFieldState();
+}
+
+class _CodeFieldState extends State<CodeField> {
+  Timer? _timer;
+  late int _left = widget.seconds;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  void _start() {
+    _timer?.cancel();
+    _left = widget.seconds;
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      setState(() => _left--);
+      if (_left <= 0) t.cancel();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: widget.controller,
+          keyboardType: TextInputType.number,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          maxLength: 6,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 8),
+          decoration: const InputDecoration(labelText: 'Код из SMS', counterText: ''),
+        ),
+        TextButton(
+          onPressed: _left > 0
+              ? null
+              : () async {
+                  try {
+                    await widget.onResend();
+                    _start();
+                  } catch (e) {
+                    showError(e);
+                  }
+                },
+          child: Text(_left > 0 ? 'Отправить ещё раз через $_left с' : 'Отправить код ещё раз'),
+        ),
+      ],
+    );
+  }
+}
+
+// --- password reset ----------------------------------------------------------
+
+class ResetPasswordScreen extends ConsumerStatefulWidget {
+  const ResetPasswordScreen({super.key});
+
+  @override
+  ConsumerState<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
+}
+
+class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
+  final _phone = TextEditingController();
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+  String? _sentTo;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    _code.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendCode() async {
+    final phone = await ref.read(authControllerProvider.notifier).requestCode(_phoneForApi(_phone.text), register: false);
+    setState(() => _sentTo = phone);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sent = _sentTo;
+    return _AuthLayout(
+      showBack: true,
+      title: 'Новый пароль',
+      subtitle: sent == null ? 'Пришлём код на номер, с которым вы регистрировались' : 'Код отправлен на ${formatPhone(sent)}',
+      children: sent == null
+          ? [
+              PhoneField(controller: _phone),
+              const SizedBox(height: 20),
+              BusyButton(label: 'Получить код', onPressed: _sendCode),
+            ]
+          : [
+              CodeField(controller: _code, onResend: _sendCode),
+              const SizedBox(height: 12),
+              PasswordField(controller: _password, label: 'Новый пароль', newPassword: true),
+              const SizedBox(height: 20),
+              BusyButton(
+                label: 'Сохранить и войти',
+                onPressed: () => ref.read(authControllerProvider.notifier).resetPassword(
+                      phone: sent,
+                      code: _code.text.trim(),
+                      newPassword: _password.text,
+                    ),
+              ),
+            ],
+    );
+  }
+}
+
+class SplashScreen extends ConsumerWidget {
+  const SplashScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authControllerProvider);
+    final circles = ref.watch(circlesProvider);
+    final Widget body;
+    if (auth.hasError && !auth.hasValue) {
+      body = ErrorView(error: auth.error!, onRetry: () => ref.read(authControllerProvider.notifier).retry());
+    } else if (circles.hasError && !circles.hasValue) {
+      body = ErrorView(error: circles.error!, onRetry: () => ref.invalidate(circlesProvider));
+    } else {
+      body = const LoadingView();
+    }
+    return Scaffold(body: body);
+  }
+}

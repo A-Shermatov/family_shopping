@@ -1,0 +1,33 @@
+name: family_shopping
+description: Семейный трекер покупок, услуг и расходов.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  go_router: ^14.6.2
+  dio: ^5.7.0
+  flutter_secure_storage: ^9.2.2
+  shared_preferences: ^2.3.3
+  firebase_core: ^3.8.1
+  firebase_messaging: ^15.1.6
+  intl: any  # version is pinned by flutter_localizations
+  google_fonts: ^6.2.1
+  share_plus: ^10.1.3
+  image_picker: ^1.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

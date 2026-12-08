@@ -1,0 +1,432 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/models.dart';
+import '../../core/providers.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/format.dart';
+import '../../core/widgets/common.dart';
+import '../circles/circles_data.dart';
+import '../items/items_data.dart';
+import 'expenses_data.dart';
+
+class _Extra {
+  final title = TextEditingController();
+  final price = TextEditingController();
+
+  void dispose() {
+    title.dispose();
+    price.dispose();
+  }
+}
+
+/// «Оформление покупки»: tick what was bought, add unplanned purchases,
+/// where and when — the rest of my items go back to the shared list.
+class CheckoutScreen extends ConsumerStatefulWidget {
+  const CheckoutScreen({super.key});
+
+  @override
+  ConsumerState<CheckoutScreen> createState() => _CheckoutScreenState();
+}
+
+class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
+  static const _placesKey = 'recent_places';
+
+  final Map<int, bool> _checked = {};
+  final Map<int, TextEditingController> _prices = {};
+  final List<_Extra> _extras = [];
+  final _place = TextEditingController();
+  final _amount = TextEditingController();
+  final _note = TextEditingController();
+  DateTime _spentAt = DateTime.now();
+  int? _categoryId;
+  XFile? _receipt;
+
+  bool get _amountEdited => _amount.text.trim().isNotEmpty;
+
+  @override
+  void dispose() {
+    for (final c in _prices.values) {
+      c.dispose();
+    }
+    for (final e in _extras) {
+      e.dispose();
+    }
+    _place.dispose();
+    _amount.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  List<String> get _recentPlaces => ref.read(sharedPrefsProvider).getStringList(_placesKey) ?? const [];
+
+  Future<void> _rememberPlace(String place) async {
+    if (place.isEmpty) return;
+    final list = [place, ..._recentPlaces.where((p) => p != place)].take(6).toList();
+    await ref.read(sharedPrefsProvider).setStringList(_placesKey, list);
+  }
+
+  TextEditingController _priceFor(Item item) =>
+      _prices.putIfAbsent(item.id, () => TextEditingController(text: item.price == null ? '' : formatMoney(item.price, compact: true)));
+
+  double _total(List<Item> mine) {
+    var sum = 0.0;
+    for (final item in mine) {
+      if (_checked[item.id] ?? true) sum += parseMoney(_priceFor(item).text) ?? 0;
+    }
+    for (final e in _extras) {
+      sum += parseMoney(e.price.text) ?? 0;
+    }
+    return sum;
+  }
+
+  Future<void> _submit(Circle circle, List<Item> mine) async {
+    final purchased = [
+      for (final item in mine)
+        if (_checked[item.id] ?? true) {'item_id': item.id, 'price': moneyForApi(_priceFor(item).text)},
+    ];
+    final extras = [
+      for (final e in _extras)
+        if (e.title.text.trim().isNotEmpty) {'title': e.title.text.trim(), 'price': moneyForApi(e.price.text)},
+    ];
+    final amount = _amountEdited ? moneyForApi(_amount.text) : null;
+    if (purchased.isEmpty && extras.isEmpty && amount == null) {
+      throw const ApiError('validation', 'Отметьте покупки или укажите сумму');
+    }
+    if (amount == null && _total(mine) <= 0) {
+      throw const ApiError('validation', 'Укажите цены позиций или общую сумму по чеку');
+    }
+    final place = _place.text.trim();
+    final result = await ref.read(expensesRepositoryProvider).checkout(circle.id, {
+      'purchased': purchased,
+      'extra_items': extras,
+      if (amount != null) 'amount': amount,
+      'spent_at': _spentAt.toUtc().toIso8601String(),
+      if (place.isNotEmpty) 'place': place,
+      if (_categoryId != null) 'category_id': _categoryId,
+      if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
+    });
+    await _rememberPlace(place);
+    if (_receipt != null) {
+      try {
+        await ref.read(expensesRepositoryProvider).uploadReceipt(circle.id, result.expense.id, _receipt!.path);
+      } catch (e) {
+        showMessage('Расход сохранён, но чек не загрузился: ${ApiError.from(e).message}');
+      }
+    }
+    invalidateItems(ref, circle.id);
+    ref.invalidate(expensesListProvider);
+    ref.invalidate(reportSummaryProvider);
+    final returned = result.returnedIds.length;
+    showMessage(
+      'Расход ${formatMoney(result.expense.amount)} ${currencyLabel(result.expense.currency)} проведён'
+      '${returned > 0 ? '. В общий список вернулось: $returned' : ''}',
+    );
+    if (mounted) context.pop();
+  }
+
+  Future<void> _pickDate() async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _spentAt,
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      lastDate: DateTime.now(),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_spentAt));
+    setState(() => _spentAt = DateTime(date.year, date.month, date.day, time?.hour ?? 12, time?.minute ?? 0));
+  }
+
+  Future<void> _pickReceipt() async {
+    final file = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 2000, imageQuality: 80);
+    if (file != null) setState(() => _receipt = file);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final circle = ref.watch(circleProvider);
+    final mineAsync = ref.watch(myItemsProvider(circle.id));
+    final mine = (mineAsync.valueOrNull ?? const <Item>[]).where((i) => i.status == 'assigned').toList();
+    final categories = ref.watch(categoriesProvider(circle.id)).valueOrNull ?? const <Category>[];
+    final returning = mine.where((i) => !(_checked[i.id] ?? true) && !i.isPersonal).toList();
+    final total = _total(mine);
+    final cur = currencyLabel(circle.currency);
+    final payable = _amountEdited ? (parseMoney(_amount.text) ?? 0) : total;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Оформление покупки')),
+      body: mineAsync.isLoading && !mineAsync.hasValue
+          ? const LoadingView()
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
+              children: [
+                CardBox(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _place,
+                        decoration: const InputDecoration(labelText: 'Где купили', prefixIcon: Icon(Icons.storefront_outlined)),
+                      ),
+                      if (_recentPlaces.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final p in _recentPlaces)
+                              ChoicePill(label: p, selected: _place.text == p, onTap: () => setState(() => _place.text = p)),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                CardBox(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SectionLabel('Что купили', trailing: Text('цена, $cur', style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w700))),
+                      if (mine.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text('В «Моём списке» ничего нет — добавьте купленное ниже.', style: TextStyle(color: c.muted)),
+                        ),
+                      for (final item in mine)
+                        _LineRow(
+                          checked: _checked[item.id] ?? true,
+                          title: item.title,
+                          tag: item.isPersonal ? 'моя хотелка' : 'из общего списка',
+                          tagColor: item.isPersonal ? c.carryInk : c.muted,
+                          price: _priceFor(item),
+                          onToggle: () => setState(() => _checked[item.id] = !(_checked[item.id] ?? true)),
+                          onChanged: () => setState(() {}),
+                        ),
+                      for (final e in _extras)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: [
+                              Expanded(child: TextField(controller: e.title, decoration: const InputDecoration(hintText: 'Что купили без заявки', isDense: true))),
+                              const SizedBox(width: 8),
+                              SizedBox(width: 84, child: _PriceField(controller: e.price, onChanged: () => setState(() {}))),
+                              IconButton(
+                                tooltip: 'Убрать',
+                                onPressed: () => setState(() {
+                                  _extras.remove(e);
+                                  e.dispose();
+                                }),
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                            ],
+                          ),
+                        ),
+                      const SizedBox(height: 4),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: c.accInk,
+                          side: BorderSide(color: c.line, width: 1.5),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          minimumSize: const Size.fromHeight(44),
+                        ),
+                        onPressed: () => setState(() => _extras.add(_Extra())),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('Добавить купленное без заявки', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Text('Итого по чеку', style: TextStyle(color: c.muted, fontWeight: FontWeight.w700)),
+                          const Spacer(),
+                          SizedBox(
+                            width: 140,
+                            child: TextField(
+                              controller: _amount,
+                              textAlign: TextAlign.right,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,  ]'))],
+                              onChanged: (_) => setState(() {}),
+                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                              decoration: InputDecoration(suffixText: cur, isDense: true, hintText: total > 0 ? formatMoney(total) : '0'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (returning.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  CardBox(
+                    color: c.carry,
+                    radius: 16,
+                    child: Row(
+                      children: [
+                        Icon(Icons.undo_rounded, color: c.carryInk),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '${returning.map((i) => i.title).join(', ')} — не отмечено, вернётся в общий список с пометкой «перенос».',
+                            style: TextStyle(color: c.carryInk, fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: _MetaButton(label: 'Когда', value: formatDay(_spentAt), onTap: _pickDate)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _MetaButton(
+                        label: 'Категория',
+                        value: categories.where((x) => x.id == _categoryId).map((x) => x.name).firstOrNull ?? 'Не выбрана',
+                        onTap: () async {
+                          final id = await showModalBottomSheet<int>(
+                            context: context,
+                            builder: (ctx) => ListView(
+                              shrinkWrap: true,
+                              children: [
+                                for (final cat in categories)
+                                  ListTile(title: Text(cat.name), onTap: () => Navigator.pop(ctx, cat.id)),
+                              ],
+                            ),
+                          );
+                          if (id != null) setState(() => _categoryId = id);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _MetaButton(
+                        label: 'Чек',
+                        value: _receipt == null ? 'Сфотографировать' : 'Фото есть ✓',
+                        onTap: _pickReceipt,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: _note, decoration: const InputDecoration(labelText: 'Комментарий (необязательно)')),
+              ],
+            ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: BusyButton(
+          label: payable > 0 ? 'Провести расход · ${formatMoney(payable)} $cur' : 'Провести расход',
+          onPressed: () => _submit(circle, mine),
+        ),
+      ),
+    );
+  }
+}
+
+class _LineRow extends StatelessWidget {
+  const _LineRow({
+    required this.checked,
+    required this.title,
+    required this.tag,
+    required this.tagColor,
+    required this.price,
+    required this.onToggle,
+    required this.onChanged,
+  });
+
+  final bool checked;
+  final String title;
+  final String tag;
+  final Color tagColor;
+  final TextEditingController price;
+  final VoidCallback onToggle;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return InkWell(
+      onTap: onToggle,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            RoundCheck(checked: checked),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: checked ? c.text : c.muted)),
+                  Text(tag, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tagColor)),
+                ],
+              ),
+            ),
+            SizedBox(width: 84, child: _PriceField(controller: price, onChanged: onChanged, enabled: checked)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PriceField extends StatelessWidget {
+  const _PriceField({required this.controller, required this.onChanged, this.enabled = true});
+
+  final TextEditingController controller;
+  final VoidCallback onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      enabled: enabled,
+      textAlign: TextAlign.right,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+      onChanged: (_) => onChanged(),
+      style: const TextStyle(fontWeight: FontWeight.w800),
+      decoration: const InputDecoration(isDense: true, hintText: '—'),
+    );
+  }
+}
+
+class _MetaButton extends StatelessWidget {
+  const _MetaButton({required this.label, required this.value, required this.onTap});
+
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      color: c.card,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Column(
+            children: [
+              Text(label, style: TextStyle(color: c.muted, fontSize: 11.5, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

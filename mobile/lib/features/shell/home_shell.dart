@@ -1,0 +1,112 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/theme/app_theme.dart';
+import '../circles/circles_data.dart';
+import '../items/items_data.dart';
+
+/// Tabs with the floating bottom bar from the mockup.
+class HomeShell extends ConsumerWidget {
+  const HomeShell({super.key, required this.shell});
+
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final circle = ref.watch(currentCircleProvider).valueOrNull;
+    final myCount = circle == null ? 0 : (ref.watch(myItemsProvider(circle.id)).valueOrNull?.length ?? 0);
+    const tabs = [
+      (Icons.format_list_bulleted_rounded, 'Список'),
+      (Icons.shopping_bag_outlined, 'Мой список'),
+      (Icons.bar_chart_rounded, 'Отчёты'),
+      (Icons.group_outlined, 'Круг'),
+    ];
+    return Scaffold(
+      body: shell,
+      extendBody: true,
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: Container(
+          height: 70,
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: c.card,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [BoxShadow(color: c.shadow, blurRadius: 32, offset: const Offset(0, 12))],
+          ),
+          child: Row(
+            children: [
+              for (var i = 0; i < tabs.length; i++)
+                Expanded(
+                  child: _Tab(
+                    icon: tabs[i].$1,
+                    label: tabs[i].$2,
+                    selected: shell.currentIndex == i,
+                    badge: i == 1 && myCount > 0 ? '$myCount' : null,
+                    onTap: () => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Tab extends StatelessWidget {
+  const _Tab({required this.icon, required this.label, required this.selected, required this.onTap, this.badge});
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final String? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final fg = selected ? c.accInk : c.muted;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      child: Material(
+        color: selected ? c.accSoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, color: fg, size: 22),
+                  const SizedBox(height: 3),
+                  Text(label, maxLines: 1, style: TextStyle(color: fg, fontSize: 11.5, fontWeight: FontWeight.w800)),
+                ],
+              ),
+              if (badge != null)
+                Positioned(
+                  top: 4,
+                  right: 16,
+                  child: Container(
+                    constraints: const BoxConstraints(minWidth: 18),
+                    height: 18,
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: c.warnDot, borderRadius: BorderRadius.circular(9)),
+                    child: Text(badge!, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

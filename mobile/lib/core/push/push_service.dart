@@ -1,0 +1,120 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../api/api_client.dart';
+import '../providers.dart';
+
+/// What to open when the user taps a notification.
+class PushTarget {
+  const PushTarget({required this.type, this.circleId});
+
+  final String type;
+  final int? circleId;
+
+  static PushTarget fromData(Map<String, dynamic> data) =>
+      PushTarget(type: data['type']?.toString() ?? '', circleId: int.tryParse(data['circle_id']?.toString() ?? ''));
+}
+
+/// Firebase Cloud Messaging: permission, token registration on the API,
+/// in-app banners in the foreground and navigation when a push is tapped.
+///
+/// If Firebase is not configured for the build (no google-services.json /
+/// GoogleService-Info.plist), everything here quietly does nothing.
+class PushService {
+  PushService(this._api);
+
+  final ApiClient _api;
+  bool _available = false;
+  String? _token;
+  StreamSubscription<String>? _tokenSub;
+
+  /// Taps on notifications; the router listens and navigates.
+  final taps = StreamController<PushTarget>.broadcast();
+
+  static Future<bool> initFirebase() async {
+    try {
+      await Firebase.initializeApp();
+      FirebaseMessaging.onBackgroundMessage(_backgroundHandler);
+      return true;
+    } catch (e) {
+      debugPrint('Firebase is not configured, push notifications are off: $e');
+      return false;
+    }
+  }
+
+  Future<void> start({required bool firebaseReady}) async {
+    _available = firebaseReady;
+    if (!_available) return;
+    final messaging = FirebaseMessaging.instance;
+
+    FirebaseMessaging.onMessage.listen((message) {
+      final n = message.notification;
+      if (n != null) showMessage([n.title, n.body].whereType<String>().join(': '));
+    });
+    FirebaseMessaging.onMessageOpenedApp.listen((m) => taps.add(PushTarget.fromData(m.data)));
+    final initial = await messaging.getInitialMessage();
+    if (initial != null) {
+      // Let the router finish its first build before navigating.
+      Future<void>.delayed(const Duration(milliseconds: 600), () => taps.add(PushTarget.fromData(initial.data)));
+    }
+  }
+
+  /// Call after login: asks for permission and registers this phone's token for the account.
+  Future<void> registerDevice() async {
+    if (!_available) return;
+    try {
+      final messaging = FirebaseMessaging.instance;
+      final settings = await messaging.requestPermission();
+      if (settings.authorizationStatus == AuthorizationStatus.denied) return;
+      _token = await messaging.getToken();
+      if (_token != null) await _send(_token!);
+      await _tokenSub?.cancel();
+      _tokenSub = messaging.onTokenRefresh.listen((token) {
+        _token = token;
+        _send(token);
+      });
+    } catch (e) {
+      debugPrint('Push registration failed: $e');
+    }
+  }
+
+  Future<void> _send(String token) async {
+    try {
+      await _api.post<Map<String, dynamic>>('/me/devices', {'token': token, 'platform': Platform.isIOS ? 'ios' : 'android'});
+    } catch (e) {
+      debugPrint('Could not register push token: $e');
+    }
+  }
+
+  /// Call before logout so this phone stops getting the account's pushes.
+  Future<void> unregisterDevice() async {
+    await _tokenSub?.cancel();
+    _tokenSub = null;
+    final token = _token;
+    if (!_available || token == null) return;
+    try {
+      await _api.post<Map<String, dynamic>>('/me/devices/unregister', {'token': token});
+    } catch (_) {
+      // The server drops dead tokens by itself.
+    }
+  }
+}
+
+@pragma('vm:entry-point')
+Future<void> _backgroundHandler(RemoteMessage message) async {
+  // Notification messages are shown by the system; nothing to do here.
+}
+
+final firebaseReadyProvider = Provider<bool>((ref) => false);
+
+final pushServiceProvider = Provider<PushService>((ref) {
+  final service = PushService(ref.watch(apiClientProvider));
+  service.start(firebaseReady: ref.watch(firebaseReadyProvider));
+  ref.onDispose(service.taps.close);
+  return service;
+});

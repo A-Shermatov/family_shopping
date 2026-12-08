@@ -1,0 +1,424 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/models.dart';
+import '../../core/providers.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/format.dart';
+import '../../core/widgets/common.dart';
+import '../auth/auth_controller.dart';
+import '../circles/circle_switcher.dart';
+import '../circles/circles_data.dart';
+import 'add_item_sheet.dart';
+import 'item_tile.dart';
+import 'items_data.dart';
+
+enum _Filter { all, goods, services, urgent }
+
+/// «Общий список»: what the circle needs; select items and take them into work.
+class SharedListScreen extends ConsumerStatefulWidget {
+  const SharedListScreen({super.key});
+
+  @override
+  ConsumerState<SharedListScreen> createState() => _SharedListScreenState();
+}
+
+class _SharedListScreenState extends ConsumerState<SharedListScreen> {
+  final Set<int> _selected = {};
+  _Filter _filter = _Filter.all;
+
+  bool _matches(Item i) => switch (_filter) {
+        _Filter.all => true,
+        _Filter.goods => !i.isService,
+        _Filter.services => i.isService,
+        _Filter.urgent => i.isUrgent,
+      };
+
+  Future<void> _claim(Circle circle) async {
+    final ids = _selected.toList();
+    final result = await ref.read(itemsRepositoryProvider).claim(circle.id, ids);
+    setState(_selected.clear);
+    invalidateItems(ref, circle.id);
+    if (result.unavailable.isEmpty) {
+      showMessage('Взято в работу: ${result.claimed.length}. Они в «Моём списке»');
+    } else {
+      final who = result.unavailable.map((u) => u.$2?.displayName).whereType<String>().toSet().join(', ');
+      showMessage(
+        'Взято: ${result.claimed.length}. Ещё ${result.unavailable.length} уже ${who.isEmpty ? 'недоступны' : 'взял(а) $who'}',
+      );
+    }
+  }
+
+  Future<void> _itemActions(Circle circle, Item item) async {
+    if (!item.canEdit) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Изменить'), onTap: () => Navigator.pop(ctx, 'edit')),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: context.colors.danger),
+              title: Text('Удалить', style: TextStyle(color: context.colors.danger)),
+              onTap: () => Navigator.pop(ctx, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'edit') {
+      await showItemSheet(context, circle, item: item);
+    } else if (action == 'delete') {
+      if (!await confirm(context, title: 'Удалить «${item.title}»?', ok: 'Удалить', danger: true)) return;
+      try {
+        await ref.read(itemsRepositoryProvider).cancel(circle.id, item.id);
+        invalidateItems(ref, circle.id);
+      } catch (e) {
+        showError(e);
+      }
+    }
+  }
+
+  Future<void> _addMenu(Circle circle) async {
+    final c = context.colors;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _MenuRow(icon: Icons.format_list_bulleted_rounded, bg: c.accSoft, fg: c.accInk, title: 'Заявка в общий список', sub: 'Купит тот, кто пойдёт в магазин', onTap: () => Navigator.pop(ctx, 'common')),
+              _MenuRow(icon: Icons.favorite_border_rounded, bg: c.carry, fg: c.carryInk, title: 'Себе в список', sub: 'Свои хотелки — купите сами', onTap: () => Navigator.pop(ctx, 'personal')),
+              _MenuRow(icon: Icons.storefront_outlined, bg: c.warn, fg: c.warnInk, title: 'Покупка без заявки', sub: 'Зашли в магазин и что-то купили', onTap: () => Navigator.pop(ctx, 'unplanned')),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'unplanned') {
+      context.push('/checkout');
+    } else {
+      await showItemSheet(context, circle, personal: choice == 'personal');
+    }
+  }
+
+
+  Widget _selectionBar(AppColors c, Circle circle) {
+    return SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 92),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
+                  decoration: BoxDecoration(color: c.acc, borderRadius: BorderRadius.circular(22)),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('Выбрано: ${_selected.length}', style: TextStyle(color: c.accFg, fontWeight: FontWeight.w800, fontSize: 15)),
+                            GestureDetector(
+                              onTap: () => setState(_selected.clear),
+                              child: Text('Сбросить', style: TextStyle(color: c.accFg.withValues(alpha: .8), fontSize: 12.5)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        width: 170,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: c.card,
+                            foregroundColor: c.accInk,
+                            minimumSize: const Size(0, 48),
+                          ),
+                          onPressed: () => _claim(circle).catchError(showError),
+                          child: const Text('Взять в работу'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final circle = ref.watch(circleProvider);
+    final me = ref.watch(authControllerProvider).valueOrNull;
+    final itemsAsync = ref.watch(sharedItemsProvider(circle.id));
+    final items = itemsAsync.valueOrNull ?? const <Item>[];
+    final open = items.where((i) => i.status == 'open').toList()
+      ..sort((a, b) => (b.isUrgent ? 1 : 0).compareTo(a.isUrgent ? 1 : 0));
+    final taken = items.where((i) => i.status == 'assigned' && !i.isPersonal).toList();
+    final shown = open.where(_matches).toList();
+    final sum = open.fold<double>(0, (s, i) => s + (parseMoney(i.price) ?? 0));
+    final urgent = open.where((i) => i.isUrgent).length;
+    _selected.removeWhere((id) => !open.any((i) => i.id == id));
+    final allSelected = shown.isNotEmpty && shown.every((i) => _selected.contains(i.id));
+
+    return Scaffold(
+      floatingActionButton: _selected.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.only(bottom: 84),
+              child: FloatingActionButton(
+                tooltip: 'Добавить',
+                backgroundColor: c.acc,
+                foregroundColor: c.accFg,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                onPressed: () => _addMenu(circle),
+                child: const Icon(Icons.add_rounded, size: 28),
+              ),
+            )
+          : null,
+      body: Stack(
+        children: [
+          SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          onRefresh: () => ref.refresh(sharedItemsProvider(circle.id).future),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 180),
+            children: [
+              Row(
+                children: [
+                  _RoundButton(
+                    tooltip: 'Профиль и настройки',
+                    onTap: () => context.push('/settings'),
+                    color: c.accSoft,
+                    child: Text(me == null ? '?' : String.fromCharCode(me.name.runes.first).toUpperCase(),
+                        style: TextStyle(color: c.accInk, fontWeight: FontWeight.w800, fontSize: 16)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Material(
+                      color: c.card,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => showCircleSwitcher(context),
+                        child: SizedBox(
+                          height: 44,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(child: Text(circle.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                              const Icon(Icons.expand_more_rounded, size: 20),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  _RoundButton(
+                    tooltip: 'Пригласить',
+                    onTap: () => context.go('/circle'),
+                    color: c.card,
+                    child: Icon(Icons.person_add_alt_rounded, color: c.text, size: 20),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _Hero(count: open.length, sum: sum, urgent: urgent, currency: circle.currency, taken: taken),
+              const SizedBox(height: 14),
+              SizedBox(
+                height: 40,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final (f, label) in [(_Filter.all, 'Все'), (_Filter.goods, 'Товары'), (_Filter.services, 'Услуги'), (_Filter.urgent, 'Срочные')])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoicePill(label: label, selected: _filter == f, onTap: () => setState(() => _filter = f)),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (itemsAsync.hasError && items.isEmpty)
+                ErrorView(error: itemsAsync.error!, onRetry: () => ref.invalidate(sharedItemsProvider(circle.id)))
+              else if (itemsAsync.isLoading && items.isEmpty)
+                const Padding(padding: EdgeInsets.only(top: 60), child: LoadingView())
+              else ...[
+                SectionLabel(
+                  'Нужно купить',
+                  trailing: shown.isEmpty
+                      ? null
+                      : TextButton(
+                          onPressed: () => setState(() {
+                            if (allSelected) {
+                              _selected.removeAll(shown.map((i) => i.id));
+                            } else {
+                              _selected.addAll(shown.map((i) => i.id));
+                            }
+                          }),
+                          child: Text(allSelected ? 'Снять выбор' : 'Взять все'),
+                        ),
+                ),
+                if (shown.isEmpty)
+                  const EmptyView(icon: Icons.check_circle_outline_rounded, title: 'Всё куплено', subtitle: 'Нажмите «+», чтобы добавить заявку')
+                else
+                  for (final item in shown)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: ItemTile(
+                        item: item,
+                        currency: circle.currency,
+                        selected: _selected.contains(item.id),
+                        onTap: () => setState(() => _selected.contains(item.id) ? _selected.remove(item.id) : _selected.add(item.id)),
+                        onLongPress: () => _itemActions(circle, item),
+                      ),
+                    ),
+                if (taken.isNotEmpty) ...[
+                  const SectionLabel('Уже взяли'),
+                  for (final item in taken)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: ItemTile(
+                        item: item,
+                        currency: circle.currency,
+                        dimmed: true,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Avatar(letter: item.assignee?.initial ?? '?', size: 26, seed: item.assignee?.id ?? 0),
+                            const SizedBox(width: 6),
+                            Text(item.assignee?.displayName ?? '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
+          if (_selected.isNotEmpty) Positioned(left: 0, right: 0, bottom: 0, child: _selectionBar(c, circle)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Hero extends StatelessWidget {
+  const _Hero({required this.count, required this.sum, required this.urgent, required this.currency, required this.taken});
+
+  final int count;
+  final double sum;
+  final int urgent;
+  final String currency;
+  final List<Item> taken;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final takers = {for (final i in taken) if (i.assignee != null) i.assignee!.id: i.assignee!}.values.toList();
+    final title = sum > 0 ? '$count поз. · ≈ ${formatMoney(sum, compact: true)} ${currencyLabel(currency)}' : '$count поз.';
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: c.hero, borderRadius: BorderRadius.circular(24)),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -30,
+            top: -40,
+            child: Container(width: 150, height: 150, decoration: BoxDecoration(color: c.heroChip, shape: BoxShape.circle)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Общий список', style: TextStyle(color: c.heroMuted, fontWeight: FontWeight.w700, fontSize: 13)),
+                const SizedBox(height: 2),
+                Text(title, style: TextStyle(color: c.heroFg, fontWeight: FontWeight.w800, fontSize: 25, letterSpacing: -.4)),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        takers.isEmpty ? 'Никто пока не в магазине' : 'В работе у: ${takers.map((p) => p.displayName).join(', ')}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: c.heroMuted, fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                    ),
+                    if (urgent > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(color: c.heroChip, borderRadius: BorderRadius.circular(99)),
+                        child: Text('$urgent срочно', style: TextStyle(color: c.heroFg, fontWeight: FontWeight.w800, fontSize: 12)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({required this.child, required this.onTap, required this.tooltip, required this.color});
+
+  final Widget child;
+  final VoidCallback onTap;
+  final String tooltip;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: color,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(width: 44, height: 44, child: Center(child: child)),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuRow extends StatelessWidget {
+  const _MenuRow({required this.icon, required this.bg, required this.fg, required this.title, required this.sub, required this.onTap});
+
+  final IconData icon;
+  final Color bg;
+  final Color fg;
+  final String title;
+  final String sub;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: onTap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      leading: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
+        child: Icon(icon, color: fg),
+      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+      subtitle: Text(sub, style: TextStyle(color: context.colors.muted, fontSize: 12.5)),
+    );
+  }
+}

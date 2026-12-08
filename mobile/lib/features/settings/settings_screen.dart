@@ -1,0 +1,225 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/api/api_error.dart';
+import '../../core/models.dart';
+import '../../core/providers.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/format.dart';
+import '../../core/widgets/common.dart';
+import '../auth/auth_controller.dart';
+
+final _notificationSettingsProvider = FutureProvider.autoDispose<Map<String, bool>>((ref) async {
+  final r = await ref.watch(apiClientProvider).get<Json>('/me/notification-settings');
+  return r.map((k, v) => MapEntry(k, v as bool));
+});
+
+class SettingsScreen extends ConsumerWidget {
+  const SettingsScreen({super.key});
+
+  Future<void> _editProfile(BuildContext context, WidgetRef ref, Me me) async {
+    final name = TextEditingController(text: me.name);
+    final email = TextEditingController(text: me.email ?? '');
+    await showAppSheet<void>(
+      context,
+      title: 'Профиль',
+      builder: (ctx) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(controller: name, decoration: const InputDecoration(labelText: 'Имя')),
+          const SizedBox(height: 10),
+          TextField(
+            controller: email,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email (необязательно)'),
+          ),
+          const SizedBox(height: 16),
+          BusyButton(
+            label: 'Сохранить',
+            onPressed: () async {
+              if (name.text.trim().isEmpty) throw const ApiError('validation', 'Введите имя');
+              await ref.read(authControllerProvider.notifier).updateProfile({'name': name.text.trim(), 'email': email.text.trim()});
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+          ),
+        ],
+      ),
+    );
+    name.dispose();
+    email.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final me = ref.watch(authControllerProvider).valueOrNull;
+    final mode = ref.watch(themeModeProvider);
+    final notifications = ref.watch(_notificationSettingsProvider);
+    if (me == null) return const Scaffold(body: LoadingView());
+
+    Future<void> setTheme(ThemeMode m) async {
+      await ref.read(themeModeProvider.notifier).set(m);
+      try {
+        await ref.read(apiClientProvider).patch<Json>('/me', {'theme': ThemeModeNotifier.name(m)});
+      } catch (_) {
+        // The local choice is what matters; the profile copy is best-effort.
+      }
+    }
+
+    Future<void> toggle(String key, bool value) async {
+      try {
+        await ref.read(apiClientProvider).patch<Json>('/me/notification-settings', {key: value});
+        ref.invalidate(_notificationSettingsProvider);
+      } catch (e) {
+        showError(e);
+      }
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Профиль и настройки')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+        children: [
+          CardBox(
+            child: Row(
+              children: [
+                Avatar(letter: String.fromCharCode(me.name.runes.first).toUpperCase(), size: 56, seed: me.id),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(me.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                      Text(formatPhone(me.phone), style: TextStyle(color: c.muted)),
+                      if (me.email != null) Text(me.email!, style: TextStyle(color: c.muted, fontSize: 13)),
+                    ],
+                  ),
+                ),
+                TextButton(onPressed: () => _editProfile(context, ref, me), child: const Text('Изменить')),
+              ],
+            ),
+          ),
+          const SectionLabel('Оформление'),
+          Row(
+            children: [
+              for (final (m, label) in [(ThemeMode.system, 'Как в системе'), (ThemeMode.light, 'Светлая'), (ThemeMode.dark, 'Тёмная')]) ...[
+                Expanded(child: _ThemeTile(mode: m, label: label, selected: mode == m, onTap: () => setTheme(m))),
+                if (m != ThemeMode.dark) const SizedBox(width: 8),
+              ],
+            ],
+          ),
+          const SectionLabel('Уведомления'),
+          notifications.when(
+            loading: () => const Padding(padding: EdgeInsets.all(16), child: LoadingView()),
+            error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(_notificationSettingsProvider)),
+            data: (s) => CardBox(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                children: [
+                  for (final (key, title, sub) in const [
+                    ('urgent_items', 'Срочные заявки', 'Когда кто-то добавил срочное'),
+                    ('items_taken', 'Мои заявки взяли', 'Кто взял в работу'),
+                    ('items_bought', 'Мои заявки купили', 'Когда покупка оформлена'),
+                    ('join_requests', 'Заявки на вступление', 'Для владельца и администраторов'),
+                  ])
+                    SwitchListTile(
+                      value: s[key] ?? true,
+                      onChanged: (v) => toggle(key, v),
+                      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text(sub, style: TextStyle(color: c.muted, fontSize: 12.5)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SectionLabel('Аккаунт'),
+          CardBox(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.logout_rounded),
+                  title: const Text('Выйти', style: TextStyle(fontWeight: FontWeight.w700)),
+                  onTap: () => ref.read(authControllerProvider.notifier).logout(),
+                ),
+                ListTile(
+                  leading: Icon(Icons.devices_other_rounded, color: c.danger),
+                  title: Text('Выйти со всех устройств', style: TextStyle(color: c.danger, fontWeight: FontWeight.w800)),
+                  onTap: () async {
+                    if (!await confirm(context, title: 'Выйти со всех устройств?', ok: 'Выйти', danger: true)) return;
+                    try {
+                      await ref.read(authControllerProvider.notifier).logoutEverywhere();
+                    } catch (e) {
+                      showError(e);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThemeTile extends StatelessWidget {
+  const _ThemeTile({required this.mode, required this.label, required this.selected, required this.onTap});
+
+  final ThemeMode mode;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    const l = AppColors.light;
+    const d = AppColors.dark;
+    final (left, right) = switch (mode) {
+      ThemeMode.system => (l, d),
+      ThemeMode.light => (l, l),
+      ThemeMode.dark => (d, d),
+    };
+    Widget half(AppColors p) => Expanded(
+          child: Container(
+            color: p.bg,
+            padding: const EdgeInsets.all(6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(height: 14, decoration: BoxDecoration(color: p.acc, borderRadius: BorderRadius.circular(5))),
+                const SizedBox(height: 5),
+                Container(height: 8, decoration: BoxDecoration(color: p.line, borderRadius: BorderRadius.circular(3))),
+                const SizedBox(height: 5),
+                Container(height: 8, decoration: BoxDecoration(color: p.line, borderRadius: BorderRadius.circular(3))),
+              ],
+            ),
+          ),
+        );
+    return Material(
+      color: c.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: selected ? c.acc : Colors.transparent, width: 2),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(height: 72, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [half(left), half(right)])),
+              ),
+              const SizedBox(height: 8),
+              Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
