@@ -2,7 +2,7 @@
 
 * Reads due rows from ``notification_outbox`` (SELECT ... FOR UPDATE SKIP LOCKED,
   so several workers can run at once) and delivers them through FCM.
-* Once a minute adds repeating items whose day has come.
+* Once a minute adds repeating items whose day has come and trims the realtime change log.
 """
 
 import asyncio
@@ -16,6 +16,7 @@ from app.core.db import db
 from app.modules.items import service as items
 from app.modules.notifications import service as notifications
 from app.modules.notifications.push import make_sender
+from app.modules.realtime.hub import cleanup_old_changes
 
 log = logging.getLogger("app.worker")
 RECURRING_EVERY_SECONDS = 60
@@ -41,8 +42,9 @@ async def run() -> None:
                     added = await items.run_due_recurring()
                     if added:
                         log.info("Repeating items processed: %s", added)
+                    await cleanup_old_changes()
                 except Exception:
-                    log.exception("Repeating items failed")
+                    log.exception("Minute jobs failed")
             try:
                 processed = await notifications.deliver_batch(sender)
             except Exception:

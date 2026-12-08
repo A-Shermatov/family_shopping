@@ -15,6 +15,8 @@ from app.modules.items.router import router as items_router
 from app.modules.notifications import service as _notifications  # noqa: F401  (registers event handlers)
 from app.modules.notifications.router import router as devices_router
 from app.modules.platform_admin.router import router as platform_admin_router
+from app.modules.realtime.hub import hub
+from app.modules.realtime.router import router as realtime_router
 from app.modules.users.router import router as users_router
 
 API_PREFIX = "/api/v1"
@@ -25,9 +27,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     await db.connect(settings)
+    hub.start()
     try:
         yield
     finally:
+        await hub.stop()
         await db.disconnect()
 
 
@@ -58,6 +62,7 @@ def create_app() -> FastAPI:
         items_router,
         expenses_router,
         platform_admin_router,
+        realtime_router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

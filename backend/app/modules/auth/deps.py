@@ -30,7 +30,12 @@ async def get_current_user(
     """
     if creds is None:
         raise Unauthorized("Требуется вход", code="not_authenticated")
-    payload = decode_access_token(creds.credentials)
+    return await authenticate(creds.credentials)
+
+
+async def authenticate(token: str) -> CurrentUser:
+    """Checks an access token (also used by the WebSocket, which has no Authorization header)."""
+    payload = decode_access_token(token)
     try:
         user_id = int(payload["sub"])
     except (KeyError, ValueError) as exc:

@@ -1,0 +1,154 @@
+"""Fan-out of «this circle changed» to phones connected over WebSocket.
+
+One loop per API process reads new rows of ``circle_changes`` (filled by DB
+triggers) once a second — a single indexed query no matter how many phones are
+connected — and sends each subscribed socket a tiny message. The phone then
+reloads only what it shows. The loop sleeps while nobody is connected.
+"""
+
+import asyncio
+import contextlib
+import logging
+from collections import defaultdict
+from datetime import timedelta
+
+from fastapi import WebSocket
+
+from app.core.db import db
+from app.core.security import utcnow
+from app.modules.circles import service as circles_service
+from app.modules.realtime import repository as repo
+
+log = logging.getLogger("app.realtime")
+
+POLL_SECONDS = 1.0
+BATCH = 1000
+KEEP_CHANGES = timedelta(minutes=10)
+
+
+class Connection:
+    def __init__(self, ws: WebSocket, user_id: int, circle_ids: set[int]) -> None:
+        self.ws = ws
+        self.user_id = user_id
+        self.circle_ids = circle_ids
+        self.lock = asyncio.Lock()
+
+    async def send(self, message: dict) -> None:
+        async with self.lock:
+            await self.ws.send_json(message)
+
+
+class Hub:
+    def __init__(self) -> None:
+        self._connections: set[Connection] = set()
+        self._by_circle: dict[int, set[Connection]] = defaultdict(set)
+        self._by_user: dict[int, set[Connection]] = defaultdict(set)
+        self._task: asyncio.Task[None] | None = None
+        self._wake = asyncio.Event()
+        self._last_id: int | None = None
+
+    @property
+    def size(self) -> int:
+        return len(self._connections)
+
+    def add(self, conn: Connection) -> None:
+        self._connections.add(conn)
+        self._by_user[conn.user_id].add(conn)
+        for cid in conn.circle_ids:
+            self._by_circle[cid].add(conn)
+        self._wake.set()
+
+    def remove(self, conn: Connection) -> None:
+        self._connections.discard(conn)
+        self._by_user[conn.user_id].discard(conn)
+        if not self._by_user[conn.user_id]:
+            del self._by_user[conn.user_id]
+        for cid in conn.circle_ids:
+            self._by_circle[cid].discard(conn)
+            if not self._by_circle[cid]:
+                del self._by_circle[cid]
+
+    def resubscribe(self, conn: Connection, circle_ids: set[int]) -> None:
+        for cid in conn.circle_ids - circle_ids:
+            self._by_circle[cid].discard(conn)
+            if not self._by_circle[cid]:
+                del self._by_circle[cid]
+        for cid in circle_ids - conn.circle_ids:
+            self._by_circle[cid].add(conn)
+        conn.circle_ids = circle_ids
+
+    # --- background loop --------------------------------------------------------
+
+    def start(self) -> None:
+        if self._task is None:
+            self._task = asyncio.create_task(self._run(), name="realtime-hub")
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
+
+    async def _run(self) -> None:
+        while True:
+            if not self._connections:
+                # Nobody listening: sleep, and start from «now» when someone connects.
+                self._last_id = None
+                self._wake.clear()
+                await self._wake.wait()
+            try:
+                await self.poll_once()
+            except Exception:
+                log.exception("Realtime poll failed")
+            await asyncio.sleep(POLL_SECONDS)
+
+    async def poll_once(self) -> None:
+        async with db.connection() as conn:
+            if self._last_id is None:
+                self._last_id = await repo.last_change_id(conn)
+                return
+            rows = await repo.changes_after(conn, self._last_id, BATCH)
+        if not rows:
+            return
+        self._last_id = rows[-1]["id"]
+        circles = {r["circle_id"] for r in rows}
+        users = {r["user_id"] for r in rows if r["user_id"] is not None}
+        await self.dispatch(circles, users)
+
+    async def dispatch(self, circles: set[int], users: set[int]) -> None:
+        # Someone joined / left / was blocked: their circle list changed — follow it.
+        for uid in users:
+            conns = self._by_user.get(uid)
+            if conns:
+                ids = await my_circle_ids(uid)
+                for c in list(conns):
+                    self.resubscribe(c, ids)
+        sends = []
+        for c in list(self._connections):
+            changed = sorted(circles & c.circle_ids)
+            reload_circles = c.user_id in users
+            if changed or reload_circles:
+                sends.append(self._safe_send(c, {"type": "changed", "circle_ids": changed, "circles": reload_circles}))
+        await asyncio.gather(*sends)
+
+    async def _safe_send(self, conn: Connection, message: dict) -> None:
+        try:
+            await asyncio.wait_for(conn.send(message), timeout=5)
+        except Exception:
+            # A dead socket: its receive loop will notice and clean up.
+            with contextlib.suppress(Exception):
+                await conn.ws.close()
+
+
+async def my_circle_ids(user_id: int) -> set[int]:
+    return {c.id for c in await circles_service.list_my_circles(user_id)}
+
+
+hub = Hub()
+
+
+async def cleanup_old_changes() -> None:
+    """Called by the worker: the log only needs the last few minutes."""
+    async with db.transaction() as conn:
+        await repo.delete_older_than(conn, utcnow() - KEEP_CHANGES)
