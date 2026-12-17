@@ -28,9 +28,12 @@ ngrok: up      ## public https://<NGROK_DOMAIN> for the phone (API + WebSocket +
 	@grep -q "^PUBLIC_APP_URL=https://$(NGROK_DOMAIN)$$" .env || \
 		echo "Совет: PUBLIC_APP_URL=https://$(NGROK_DOMAIN) в .env — тогда ссылки-приглашения будут рабочими (потом make up)"
 	docker compose --profile ngrok up -d --no-deps ngrok
-	@sleep 5
-	@curl -fsS -o /dev/null https://$(NGROK_DOMAIN)/api/health && echo "ngrok работает" || \
-		{ echo "Туннель не отвечает, смотрите: docker compose logs ngrok"; exit 1; }
+	@echo "Жду, пока туннель поднимется..."
+	@for i in $$(seq 1 12); do \
+		curl -fsS -o /dev/null -H 'ngrok-skip-browser-warning: 1' https://$(NGROK_DOMAIN)/api/health && { echo "ngrok работает"; exit 0; }; \
+		sleep 5; \
+	done; \
+	echo "Туннель не отвечает. Последние строки ngrok:"; docker compose logs --tail=20 ngrok; exit 1
 	@echo "Сервер для приложения: https://$(NGROK_DOMAIN)"
 	@echo "Админка:               https://$(NGROK_DOMAIN)/admin/"
 	@echo "Инспектор запросов:    http://127.0.0.1:4040"
