@@ -45,6 +45,42 @@ make create-admin PHONE=+992901234567 NAME="Имя"   # первый админ�
 Тестовая база создаётся при **первом** запуске пустого тома MySQL. Если том уже был — `docker compose down -v`
 (удалит данные) или создайте базу `family_shopping_test` вручную.
 
+## Raspberry Pi 3 (сервер)
+
+Pi 3 B (1 ГБ памяти) тянет весь стек, но собирать образы на нём долго и не хватает памяти,
+поэтому GitHub Actions собирает готовые образы для arm64 (`.github/workflows/images.yml`),
+а Pi их только скачивает. `docker-compose.pi.yml` урезает MySQL до ~150 МБ и бережёт SD-карту.
+
+1. Запишите на карту **Raspberry Pi OS Lite (64-bit)** через Raspberry Pi Imager
+   (сразу включите SSH, задайте пользователя и Wi-Fi). MySQL 8 для 32-битной системы нет:
+   `uname -m` должен показать `aarch64`.
+2. Swap 1 ГБ (на всякий случай при пиках):
+   ```
+   sudo sed -i 's/^CONF_SWAPSIZE=.*/CONF_SWAPSIZE=1024/' /etc/dphys-swapfile
+   sudo systemctl restart dphys-swapfile
+   ```
+3. Docker:
+   ```
+   curl -fsSL https://get.docker.com | sh
+   sudo usermod -aG docker $USER   # потом перелогиньтесь
+   sudo apt install -y git make
+   ```
+4. Доступ к образам (репозиторий приватный, поэтому и образы тоже):
+   GitHub → Settings → Developer settings → Personal access tokens (classic) → токен с правом
+   `read:packages`, затем `docker login ghcr.io -u <логин>` и вставьте токен как пароль.
+5. Проект:
+   ```
+   git clone https://github.com/A-Shermatov/family_shopping.git && cd family_shopping
+   make pi-setup        # создаст .env и включит режим Raspberry Pi
+   nano .env            # NGROK_AUTHTOKEN, NGROK_DOMAIN, PUBLIC_APP_URL
+   make ngrok           # первый запуск 5–10 минут: скачивание и создание базы
+   make create-admin PHONE=+992... NAME="Админ"
+   ```
+6. Обновление после новых коммитов: `make update` (подождите, пока на GitHub пройдёт «Images»).
+
+После перезагрузки Pi всё (включая туннель) поднимается само. Резервная копия базы: `make backup`
+(SD-карты изнашиваются — копируйте `backups/` на другой диск; ещё надёжнее держать Docker на USB-SSD).
+
 ## Доступ с телефона через ngrok
 
 Даёт постоянный адрес `https://<домен>.ngrok-free.app` без белого IP и сертификатов;

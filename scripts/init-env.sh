@@ -24,3 +24,7 @@ sed \
     .env.example > .env
 chmod 600 .env
 echo "Создан .env с новыми паролями и секретом."
+if [ "$(uname -m)" = aarch64 ] && [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 2000000 ]; then
+    echo 'COMPOSE_FILE=docker-compose.yml:docker-compose.pi.yml' >> .env
+    echo "Похоже на Raspberry Pi: включены готовые arm64-образы и экономный MySQL (docker-compose.pi.yml)."
+fi

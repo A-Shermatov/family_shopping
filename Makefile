@@ -2,13 +2,17 @@
 PORT := $(or $(shell grep -E '^HTTP_PORT=' .env 2>/dev/null | cut -d= -f2 | tr -d '[:space:]'),80)
 URL := http://localhost$(if $(filter 80,$(PORT)),,:$(PORT))
 
-.PHONY: init up down restart logs ps create-admin make-admin test lint format backup ngrok ngrok-down
+# On the Raspberry Pi (.env has COMPOSE_FILE=...docker-compose.pi.yml) images are pulled, not built.
+PI := $(shell grep -qE '^COMPOSE_FILE=.*docker-compose\.pi\.yml' .env 2>/dev/null && echo 1)
+UP_FLAGS := $(if $(PI),--pull always --no-build,--build)
+
+.PHONY: pi-setup update init up down restart logs ps create-admin make-admin test lint format backup ngrok ngrok-down
 
 init:          ## create .env with generated secrets (once)
 	sh scripts/init-env.sh
 
 up: init       ## build and start everything: db, api, worker, admin-web, nginx
-	docker compose up -d --build --wait
+	docker compose up -d $(UP_FLAGS) --wait
 	@echo "API:     $(URL)/api/docs"
 	@echo "Админка: $(URL)/admin/"
 
@@ -30,6 +34,19 @@ ngrok: up      ## public https://<NGROK_DOMAIN> for the phone (API + WebSocket +
 	@echo "Сервер для приложения: https://$(NGROK_DOMAIN)"
 	@echo "Админка:               https://$(NGROK_DOMAIN)/admin/"
 	@echo "Инспектор запросов:    http://127.0.0.1:4040"
+
+pi-setup: init  ## Raspberry Pi: use ready-made arm64 images and low-memory MySQL (once)
+	@test "$$(uname -m)" = aarch64 || { echo "Нужна 64-битная система (uname -m = aarch64), сейчас: $$(uname -m). Поставьте Raspberry Pi OS Lite (64-bit)."; exit 1; }
+	@grep -q '^COMPOSE_FILE=' .env || echo 'COMPOSE_FILE=docker-compose.yml:docker-compose.pi.yml' >> .env
+	@echo "Готово: на этой машине образы будут скачиваться из ghcr.io, а не собираться."
+	@awk '/SwapTotal/ { if ($$2 < 900000) print "Совет: swap меньше 1 ГБ — увеличьте (README, раздел Raspberry Pi)." }' /proc/meminfo
+	@docker pull -q ghcr.io/a-shermatov/family-shopping-api:latest >/dev/null 2>&1 || \
+		echo "Нет доступа к ghcr.io: выполните docker login ghcr.io -u <ваш GitHub-логин> (токен с правом read:packages)"
+
+update:        ## git pull + fresh images/containers (migrations run on api start)
+	git pull --ff-only
+	$(MAKE) up
+	docker image prune -f
 
 ngrok-down:
 	docker compose stop ngrok

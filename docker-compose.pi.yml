@@ -1,0 +1,57 @@
+# Raspberry Pi 3 (1 GB RAM, 64-bit OS): ready-made arm64 images instead of building,
+# MySQL tuned for little memory and an SD card. Turned on by this line in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.pi.yml
+# (make pi-setup adds it). Images come from .github/workflows/images.yml.
+
+x-api-image: &api-image ghcr.io/a-shermatov/family-shopping-api:${IMAGE_TAG:-latest}
+
+services:
+  db:
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --log-bin-trust-function-creators=1
+      # ~150 MB instead of ~450 MB
+      - --performance-schema=OFF
+      - --innodb-buffer-pool-size=64M
+      - --innodb-log-buffer-size=8M
+      - --innodb-redo-log-capacity=64M
+      - --max-connections=30
+      - --table-open-cache=256
+      - --table-definition-cache=256
+      - --thread-cache-size=4
+      - --tmp-table-size=16M
+      - --max-heap-table-size=16M
+      - --key-buffer-size=8M
+      # Fewer writes to the SD card: no binary log (no replication here),
+      # flush the redo log once a second (a power cut can lose the last second).
+      - --skip-log-bin
+      - --innodb-flush-log-at-trx-commit=2
+    mem_limit: 400m
+    healthcheck:
+      start_period: 180s   # the first start initialises the database slowly on a Pi
+
+  api:
+    image: *api-image
+    mem_limit: 250m
+    environment:
+      DB_POOL_MAX: "5"
+    healthcheck:
+      start_period: 120s
+
+  worker:
+    image: *api-image
+    mem_limit: 150m
+    environment:
+      DB_POOL_MAX: "2"
+
+  admin-web:
+    image: ghcr.io/a-shermatov/family-shopping-admin:${IMAGE_TAG:-latest}
+    mem_limit: 32m
+
+  nginx:
+    mem_limit: 32m
+
+  ngrok:
+    mem_limit: 64m

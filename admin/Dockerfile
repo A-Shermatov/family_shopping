@@ -1,5 +1,6 @@
 # Build the Angular admin panel and serve it as static files under /admin/.
-FROM node:22-alpine AS build
+# The output is plain static files, so build them natively even when the image is for arm64.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm install --no-audit --no-fund
