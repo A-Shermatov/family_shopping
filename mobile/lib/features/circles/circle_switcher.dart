@@ -51,8 +51,10 @@ Future<void> showCircleSwitcher(BuildContext context) {
                     subtitle: const Text('Проезд, обед, такси… видите только вы'),
                     trailing: Icon(Icons.add_rounded, color: c.accInk),
                     onTap: () async {
+                      // The sheet (and its ref) is gone after pop: keep the app-wide container.
+                      final container = ProviderScope.containerOf(context, listen: false);
                       Navigator.pop(ctx);
-                      await _openPersonal(context, ref, circles);
+                      await _openPersonal(context, container, circles);
                     },
                   ),
                 const SizedBox(height: 4),
@@ -82,7 +84,7 @@ String _role(String role) => switch (role) {
 
 
 /// Creates «Моё» — or turns a circle where the user is alone (e.g. «Личное») into it.
-Future<void> _openPersonal(BuildContext context, WidgetRef ref, List<Circle> circles) async {
+Future<void> _openPersonal(BuildContext context, ProviderContainer ref, List<Circle> circles) async {
   final solo = circles.where((x) => !x.isPersonal && x.isOwner && x.membersCount == 1).toList();
   int? fromId;
   if (solo.isNotEmpty) {
@@ -106,7 +108,7 @@ Future<void> _openPersonal(BuildContext context, WidgetRef ref, List<Circle> cir
         ],
       ),
     );
-    if (choice == null) return;
+    if (choice == null || !context.mounted) return;
     fromId = choice == 0 ? null : choice;
   }
   try {
