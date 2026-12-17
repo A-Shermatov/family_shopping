@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/models.dart';
-import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
@@ -65,7 +64,8 @@ class PersonalHomeScreen extends ConsumerWidget {
           onRefresh: () async {
             ref.invalidate(spendingProvider);
             ref.invalidate(quickButtonsProvider(circle.id));
-            await ref.refresh(recentExpensesProvider(circle.id).future);
+            ref.invalidate(recentExpensesProvider(circle.id));
+            await ref.read(recentExpensesProvider(circle.id).future);
           },
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 170),
