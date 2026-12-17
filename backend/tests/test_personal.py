@@ -48,7 +48,7 @@ async def test_inline_category_with_limit_quick_button_and_warning(make_user):
     button = r.json()
     r = await me.post(f"/circles/{pid}/quick-buttons/{button['id']}/use")
     assert r.status_code == 201, r.text
-    assert r.json()["amount"] == "40.00" and r.json()["category_id"] == gym["id"]
+    assert r.json()["amount"] == "40.00" and r.json()["category"]["id"] == gym["id"]
     r = await me.post(f"/circles/{pid}/quick-buttons/{button['id']}/use", json={"amount": "45"})
     assert r.json()["amount"] == "45.00"  # 85 of 100 → 80% warning
 
