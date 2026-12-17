@@ -1,12 +1,14 @@
 /// Build-time configuration.
 ///
-/// flutter run --dart-define=API_BASE_URL=https://family.example.com/api/v1
-/// The default points the Android emulator at nginx on the host machine.
+/// The default server is the backend published through ngrok (static domain).
+/// Another server for a build: flutter build apk --dart-define=API_BASE_URL=http://10.0.2.2/api/v1
+/// (10.0.2.2 = the computer from the Android emulator). In the app it can also be
+/// changed in Настройки → Сервер.
 class AppConfig {
   const AppConfig._();
 
   static const apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2/api/v1',
+    defaultValue: 'https://indiscreetly-exaggerated-bryanna.ngrok-free.dev/api/v1',
   );
 }

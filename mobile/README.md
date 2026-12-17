@@ -11,6 +11,7 @@ iOS и Android, одна кодовая база. Riverpod, go_router, Dio (об
 cd mobile
 flutter create . --org tj.family --project-name family_shopping --platforms android,ios
 flutter pub get
+flutter run                                                    # сервер по умолчанию: https://indiscreetly-exaggerated-bryanna.ngrok-free.dev
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2/api/v1   # эмулятор Android -> nginx на вашем компьютере
 ```
 
