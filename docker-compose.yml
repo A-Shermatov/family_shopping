@@ -102,6 +102,21 @@ services:
       timeout: 5s
       retries: 6
 
+  # Public HTTPS address through ngrok (WebSocket included): make ngrok
+  # Needs NGROK_AUTHTOKEN and NGROK_DOMAIN in .env (dashboard.ngrok.com).
+  ngrok:
+    image: ngrok/ngrok:3
+    profiles: ["ngrok"]
+    restart: unless-stopped
+    command: ["http", "nginx:80", "--url", "https://${NGROK_DOMAIN:-set-NGROK_DOMAIN-in-.env}", "--log", "stdout"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    ports:
+      - "127.0.0.1:4040:4040"   # request inspector, only on this machine
+    depends_on:
+      nginx:
+        condition: service_healthy
+
   # docker compose --profile test run --rm tests
   tests:
     profiles: ["test"]

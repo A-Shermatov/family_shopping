@@ -1,8 +1,8 @@
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
@@ -65,6 +65,14 @@ def create_app() -> FastAPI:
         realtime_router,
     ):
         app.include_router(router, prefix=API_PREFIX)
+
+    @app.middleware("http")
+    async def realtime_poke(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        response = await call_next(request)
+        # A successful write has committed by now: tell connected phones without waiting.
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and response.status_code < 400:
+            hub.poke()
+        return response
 
     @app.get("/api/health", tags=["health"])
     async def health() -> dict[str, str]:

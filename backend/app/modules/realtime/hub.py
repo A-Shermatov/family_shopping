@@ -1,9 +1,11 @@
 """Fan-out of «this circle changed» to phones connected over WebSocket.
 
 One loop per API process reads new rows of ``circle_changes`` (filled by DB
-triggers) once a second — a single indexed query no matter how many phones are
-connected — and sends each subscribed socket a tiny message. The phone then
-reloads only what it shows. The loop sleeps while nobody is connected.
+triggers) — a single indexed query no matter how many phones are connected —
+and sends each subscribed socket a tiny message. The phone then reloads only
+what it shows. A write through this API wakes the loop at once (``poke``), so
+phones see it instantly; changes from elsewhere (the worker, another API
+process) are picked up within a second. The loop sleeps while nobody is connected.
 """
 
 import asyncio
@@ -45,6 +47,7 @@ class Hub:
         self._by_user: dict[int, set[Connection]] = defaultdict(set)
         self._task: asyncio.Task[None] | None = None
         self._wake = asyncio.Event()
+        self._poke = asyncio.Event()
         self._last_id: int | None = None
 
     @property
@@ -97,11 +100,18 @@ class Hub:
                 self._last_id = None
                 self._wake.clear()
                 await self._wake.wait()
+            self._poke.clear()
             try:
                 await self.poll_once()
             except Exception:
                 log.exception("Realtime poll failed")
-            await asyncio.sleep(POLL_SECONDS)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._poke.wait(), POLL_SECONDS)
+
+    def poke(self) -> None:
+        """Something was just written: look for changes now instead of in up to a second."""
+        if self._connections:
+            self._poke.set()
 
     async def poll_once(self) -> None:
         async with db.connection() as conn:

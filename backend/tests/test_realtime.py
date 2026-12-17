@@ -40,6 +40,15 @@ async def test_hub_tells_only_members_what_changed(make_user):
     assert b.ws.sent[-1] == {"type": "changed", "circle_ids": [family], "circles": True}
     assert b.circle_ids == {family, other}
 
+    # Renaming yourself reaches everyone in your circles; last_seen updates don't.
+    a.ws.sent.clear()
+    await mom.get("/me")
+    await hub.poll_once()
+    assert a.ws.sent == []
+    await mom.patch("/me", json={"name": "Мамочка"})
+    await hub.poll_once()
+    assert a.ws.sent == [{"type": "changed", "circle_ids": [family], "circles": False}]
+
     hub.remove(a)
     hub.remove(b)
     assert hub.size == 0

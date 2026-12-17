@@ -17,6 +17,8 @@ class ApiClient {
           connectTimeout: const Duration(seconds: 10),
           receiveTimeout: const Duration(seconds: 20),
           contentType: Headers.jsonContentType,
+          // Free ngrok tunnels show a warning page instead of the API without this.
+          headers: const {'ngrok-skip-browser-warning': '1'},
         )) {
     dio.interceptors.add(InterceptorsWrapper(onRequest: _onRequest, onError: _onError));
   }

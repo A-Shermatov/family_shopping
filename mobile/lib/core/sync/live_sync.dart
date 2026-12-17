@@ -95,7 +95,8 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
     if (tokens == null) return;
     _connecting = true;
     try {
-      final socket = await WebSocket.connect(_url).timeout(const Duration(seconds: 10));
+      final socket = await WebSocket.connect(_url, headers: const {'ngrok-skip-browser-warning': '1'})
+          .timeout(const Duration(seconds: 10));
       socket.pingInterval = LiveSync.ping;
       socket.add(jsonEncode({'token': tokens.access}));
       _socket = socket;
@@ -234,6 +235,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
 void refreshCircle(WidgetRef ref, int circleId) {
   ref.invalidate(sharedItemsProvider(circleId));
   ref.invalidate(myItemsProvider(circleId));
+  ref.invalidate(categoriesProvider(circleId));
   ref.invalidate(membersProvider(circleId));
   ref.invalidate(joinRequestsProvider(circleId));
   ref.invalidate(myInviteProvider(circleId));
