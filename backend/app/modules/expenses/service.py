@@ -210,7 +210,7 @@ async def checkout(m: Membership, body: CheckoutIn) -> CheckoutOut:
             circle_id=m.circle_id,
             expense_id=expense_id,
             user_id=m.user_id,
-            item_ids=[item_id for item_id, _ in lines],
+            item_ids=[item_id for item_id, _, _ in lines],
             returned_ids=returned,
         )
         await events.publish(
