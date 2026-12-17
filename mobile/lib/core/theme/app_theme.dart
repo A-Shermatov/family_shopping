@@ -230,6 +230,12 @@ IconData categoryIcon(String? icon, {bool service = false}) {
       return Icons.checkroom_outlined;
     case 'pet':
       return Icons.pets_outlined;
+    case 'salary':
+      return Icons.work_outline_rounded;
+    case 'debt':
+      return Icons.handshake_outlined;
+    case 'wallet':
+      return Icons.account_balance_wallet_outlined;
     default:
       return service ? Icons.handyman_outlined : Icons.shopping_bag_outlined;
   }

@@ -22,6 +22,7 @@ class QuickButtonsGrid extends ConsumerWidget {
       await ref.read(personalRepositoryProvider).useQuickButton(circle.id, q.id);
       HapticFeedback.lightImpact();
       ref.invalidate(recentExpensesProvider(circle.id));
+      ref.invalidate(incomeBalanceProvider(circle.id));
       ref.invalidate(spendingProvider);
       showMessage('Записано: ${q.title} · ${formatMoney(q.amount, compact: true)} ${currencyLabel(circle.currency)}');
     } catch (e) {

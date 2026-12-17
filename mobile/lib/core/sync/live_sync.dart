@@ -239,6 +239,9 @@ void refreshCircle(WidgetRef ref, int circleId) {
   ref.invalidate(categoriesProvider(circleId));
   ref.invalidate(quickButtonsProvider(circleId));
   ref.invalidate(recentExpensesProvider(circleId));
+  ref.invalidate(recentIncomesProvider(circleId));
+  ref.invalidate(incomeSourcesProvider(circleId));
+  ref.invalidate(incomeBalanceProvider(circleId));
   ref.invalidate(spendingProvider);
   ref.invalidate(membersProvider(circleId));
   ref.invalidate(joinRequestsProvider(circleId));

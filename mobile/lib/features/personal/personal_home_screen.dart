@@ -9,11 +9,12 @@ import '../../core/widgets/common.dart';
 import '../circles/circle_switcher.dart';
 import '../circles/circles_data.dart';
 import '../expenses/expenses_data.dart';
+import 'income_sheet.dart';
 import 'personal_data.dart';
 import 'quick_buttons.dart';
 import 'quick_expense_sheet.dart';
 
-/// «Моё»: месяц, быстрые кнопки и последние расходы.
+/// «Моё»: месяц, остаток, быстрые кнопки, последние расходы и приходы.
 class PersonalHomeScreen extends ConsumerWidget {
   const PersonalHomeScreen({super.key});
 
@@ -22,7 +23,19 @@ class PersonalHomeScreen extends ConsumerWidget {
     try {
       await ref.read(expensesRepositoryProvider).delete(circle.id, e.id);
       ref.invalidate(recentExpensesProvider(circle.id));
+      ref.invalidate(incomeBalanceProvider(circle.id));
       ref.invalidate(spendingProvider);
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  Future<void> _deleteIncome(BuildContext context, WidgetRef ref, Circle circle, Income i) async {
+    if (!await confirm(context, title: 'Удалить приход +${formatMoney(i.amount, compact: true)}?', ok: 'Удалить', danger: true)) return;
+    try {
+      await ref.read(personalRepositoryProvider).deleteIncome(circle.id, i.id);
+      ref.invalidate(recentIncomesProvider(circle.id));
+      ref.invalidate(incomeBalanceProvider(circle.id));
     } catch (err) {
       showError(err);
     }
@@ -37,25 +50,47 @@ class PersonalHomeScreen extends ConsumerWidget {
     final spending = ref.watch(spendingProvider(null)).valueOrNull;
     final recentAsync = ref.watch(recentExpensesProvider(circle.id));
     final recent = recentAsync.valueOrNull ?? const <Expense>[];
+    final incomes = ref.watch(recentIncomesProvider(circle.id)).valueOrNull ?? const <Income>[];
+    final balance = ref.watch(incomeBalanceProvider(circle.id)).valueOrNull;
 
     final total = parseMoney(spending?.total) ?? 0;
     final budget = parseMoney(circle.monthlyBudget);
-    final groups = <DateTime, List<Expense>>{};
-    for (final e in recent.take(30)) {
-      final d = DateTime(e.spentAt.year, e.spentAt.month, e.spentAt.day);
-      groups.putIfAbsent(d, () => []).add(e);
+    // Expenses and incomes together, newest first, grouped by day.
+    final entries = <_Entry>[
+      for (final e in recent.take(30)) (at: e.spentAt, expense: e, income: null),
+      for (final i in incomes.take(30)) (at: i.receivedAt, expense: null, income: i),
+    ]..sort((a, b) => b.at.compareTo(a.at));
+    final groups = <DateTime, List<_Entry>>{};
+    for (final x in entries) {
+      groups.putIfAbsent(DateTime(x.at.year, x.at.month, x.at.day), () => []).add(x);
     }
 
     return Scaffold(
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(bottom: 84),
-        child: FloatingActionButton.extended(
-          backgroundColor: c.acc,
-          foregroundColor: c.accFg,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          onPressed: () => showQuickExpense(context, circle: circle),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Расход', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FloatingActionButton.extended(
+              heroTag: 'personal-income',
+              backgroundColor: c.card,
+              foregroundColor: c.accInk,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              onPressed: () => showIncomeSheet(context, circle: circle),
+              icon: const Icon(Icons.south_west_rounded),
+              label: const Text('Приход', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+            ),
+            const SizedBox(width: 10),
+            FloatingActionButton.extended(
+              heroTag: 'personal-expense',
+              backgroundColor: c.acc,
+              foregroundColor: c.accFg,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              onPressed: () => showQuickExpense(context, circle: circle),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Расход', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+            ),
+          ],
         ),
       ),
       body: SafeArea(
@@ -65,6 +100,8 @@ class PersonalHomeScreen extends ConsumerWidget {
             ref.invalidate(spendingProvider);
             ref.invalidate(quickButtonsProvider(circle.id));
             ref.invalidate(recentExpensesProvider(circle.id));
+            ref.invalidate(recentIncomesProvider(circle.id));
+            ref.invalidate(incomeBalanceProvider(circle.id));
             await ref.read(recentExpensesProvider(circle.id).future);
           },
           child: ListView(
@@ -148,25 +185,29 @@ class PersonalHomeScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 10),
+              _BalanceCard(circle: circle, balance: balance),
               const SizedBox(height: 14),
               QuickButtonsGrid(circle: circle),
               const SizedBox(height: 14),
               if (recentAsync.hasError && recent.isEmpty)
                 ErrorView(error: recentAsync.error!, onRetry: () => ref.invalidate(recentExpensesProvider(circle.id)))
-              else if (recent.isEmpty && !recentAsync.isLoading)
+              else if (entries.isEmpty && !recentAsync.isLoading)
                 const EmptyView(
                   icon: Icons.receipt_long_outlined,
-                  title: 'Расходов пока нет',
-                  subtitle: 'Нажмите «Расход» или быструю кнопку',
+                  title: 'Записей пока нет',
+                  subtitle: 'Нажмите «Расход», «Приход» или быструю кнопку',
                 )
               else
                 for (final entry in groups.entries) ...[
-                  SectionLabel('${_dayLabel(entry.key)} · ${formatMoney(entry.value.fold<double>(0, (s, e) => s + (parseMoney(e.amount) ?? 0)), compact: true)} $cur'),
+                  SectionLabel(_daySummary(entry.key, entry.value, cur)),
                   CardBox(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Column(
                       children: [
-                        for (final e in entry.value)
+                        for (final i in entry.value.map((x) => x.income).nonNulls)
+                          _IncomeTile(income: i, onLongPress: () => _deleteIncome(context, ref, circle, i)),
+                        for (final e in entry.value.map((x) => x.expense).nonNulls)
                           Builder(builder: (context) {
                             final cat = e.category;
                             final s = categoryStyle(cat?.icon, cat?.color, b);
@@ -203,6 +244,18 @@ String _monthName(DateTime d) {
   return m.isEmpty ? m : m[0].toUpperCase() + m.substring(1);
 }
 
+typedef _Entry = ({DateTime at, Expense? expense, Income? income});
+
+String _daySummary(DateTime day, List<_Entry> list, String cur) {
+  final spent = list.fold<double>(0, (s, x) => s + (parseMoney(x.expense?.amount) ?? 0));
+  final came = list.fold<double>(0, (s, x) => s + (parseMoney(x.income?.amount) ?? 0));
+  return [
+    _dayLabel(day),
+    if (spent > 0 || came == 0) '${formatMoney(spent, compact: true)} $cur',
+    if (came > 0) '+${formatMoney(came, compact: true)} $cur',
+  ].join(' · ');
+}
+
 String _dayLabel(DateTime d) {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
@@ -223,6 +276,96 @@ class _HeroChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(color: c.heroChip, borderRadius: BorderRadius.circular(99)),
       child: Text(text, style: TextStyle(color: c.heroFg, fontWeight: FontWeight.w700, fontSize: 12)),
+    );
+  }
+}
+
+/// «Моё»: what is left and the month's in and out. Before the first income it invites to add one.
+class _BalanceCard extends StatelessWidget {
+  const _BalanceCard({required this.circle, required this.balance});
+
+  final Circle circle;
+  final IncomeBalance? balance;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final cur = currencyLabel(circle.currency);
+    final b = balance;
+    if (b == null) return const SizedBox.shrink();
+    if (!b.hasIncome) {
+      return CardBox(
+        padding: EdgeInsets.zero,
+        child: ListTile(
+          onTap: () => showIncomeSheet(context, circle: circle),
+          leading: Icon(Icons.savings_outlined, color: c.accInk),
+          title: const Text('Сколько у меня осталось?', style: TextStyle(fontWeight: FontWeight.w800)),
+          subtitle: Text('Запишите приход — зарплату, подарок, долг — и тут будет остаток', style: TextStyle(color: c.muted, fontSize: 12.5)),
+          trailing: Icon(Icons.add_rounded, color: c.accInk),
+        ),
+      );
+    }
+    final left = parseMoney(b.balance) ?? 0;
+    return CardBox(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Остаток', style: TextStyle(color: c.muted, fontWeight: FontWeight.w700, fontSize: 13)),
+                const SizedBox(height: 2),
+                Text.rich(TextSpan(children: [
+                  TextSpan(
+                    text: '${left < 0 ? '−' : ''}${formatMoney(left.abs(), compact: true)}',
+                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: left < 0 ? c.danger : c.text),
+                  ),
+                  TextSpan(text: ' $cur', style: TextStyle(color: c.muted, fontSize: 14, fontWeight: FontWeight.w800)),
+                ])),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text('В этом месяце', style: TextStyle(color: c.muted, fontWeight: FontWeight.w700, fontSize: 12)),
+              const SizedBox(height: 2),
+              Text('+${formatMoney(b.monthIncome, compact: true)}', style: TextStyle(color: c.accInk, fontWeight: FontWeight.w800)),
+              Text('−${formatMoney(b.monthSpent, compact: true)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IncomeTile extends StatelessWidget {
+  const _IncomeTile({required this.income, required this.onLongPress});
+
+  final Income income;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final i = income;
+    final s = categoryColors(i.source?.icon, Theme.of(context).brightness);
+    return ListTile(
+      onLongPress: onLongPress,
+      leading: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(color: s.bg, borderRadius: BorderRadius.circular(12)),
+        child: Icon(categoryIcon(i.source?.icon ?? 'wallet'), color: s.fg, size: 20),
+      ),
+      title: Text(i.label, style: const TextStyle(fontWeight: FontWeight.w800)),
+      subtitle: Text(
+        [if (i.source != null && i.label != i.source!.name) i.source!.name, DateFormat.Hm('ru').format(i.receivedAt)].join(' · '),
+        style: TextStyle(color: c.muted, fontSize: 12.5),
+      ),
+      trailing: Text('+${formatMoney(i.amount, compact: true)}', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: c.accInk)),
     );
   }
 }

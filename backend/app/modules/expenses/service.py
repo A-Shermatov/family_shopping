@@ -52,6 +52,8 @@ ZERO = Decimal("0.00")
 EXPENSE_DELETE_WINDOW = timedelta(hours=24)
 
 count_for_circle = repo.count_for_circle
+# Public for «Моё» balance (incomes module): sum of not-deleted expenses in [dfrom, dto).
+spent_between = repo.spent_between
 
 
 # --- presentation ------------------------------------------------------------

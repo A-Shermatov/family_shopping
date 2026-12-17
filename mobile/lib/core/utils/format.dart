@@ -20,6 +20,15 @@ double? parseMoney(Object? value) {
 }
 
 /// User input "24,5" -> "24.50" for the API; null when empty or invalid.
+/// The amount keypad of the expense and income sheets: digits, one comma, two decimals,
+/// at most 9 characters; 'del' erases the last one.
+String applyAmountKey(String amount, String key) {
+  if (key == 'del') return amount.length > 1 ? amount.substring(0, amount.length - 1) : '0';
+  if (key == ',') return amount.contains(',') ? amount : '$amount,';
+  if (amount.contains(',') && amount.split(',')[1].length >= 2) return amount;
+  return amount == '0' ? key : (amount.length < 9 ? amount + key : amount);
+}
+
 String? moneyForApi(String input) {
   final n = parseMoney(input);
   if (n == null || n < 0) return null;

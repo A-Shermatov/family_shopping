@@ -681,3 +681,79 @@ class Spending {
         },
       );
 }
+
+/// «Моё»: where money came from — Зарплата, Подарок, Долг, Другое or the user's own.
+class IncomeSource {
+  const IncomeSource({required this.id, required this.name, this.icon});
+
+  final int id;
+  final String name;
+  final String? icon;
+
+  static IncomeSource? maybe(Object? json) => json == null ? null : IncomeSource.fromJson(json as Json);
+
+  factory IncomeSource.fromJson(Json j) => IncomeSource(id: j['id'] as int, name: j['name'] as String, icon: j['icon'] as String?);
+}
+
+/// «Моё»: money that came in.
+class Income {
+  const Income({required this.id, required this.amount, required this.currency, required this.receivedAt, this.title, this.source, this.note});
+
+  final int id;
+  final String amount;
+  final String currency;
+  final String? title;
+  final IncomeSource? source;
+  final DateTime receivedAt;
+  final String? note;
+
+  String get label => (title != null && title!.isNotEmpty) ? title! : (source?.name ?? 'Приход');
+
+  factory Income.fromJson(Json j) => Income(
+        id: j['id'] as int,
+        amount: j['amount'] as String,
+        currency: j['currency'] as String,
+        title: j['title'] as String?,
+        source: IncomeSource.maybe(j['source']),
+        receivedAt: parseDate(j['received_at'])!,
+        note: j['note'] as String?,
+      );
+}
+
+/// «Моё»: what is left (all incomes minus expenses since the first income) and the month's in and out.
+class IncomeBalance {
+  const IncomeBalance({
+    required this.currency,
+    required this.balance,
+    required this.month,
+    required this.monthIncome,
+    required this.monthSpent,
+    required this.monthSources,
+    this.since,
+  });
+
+  final String currency;
+  final String balance;
+  /// null — no income recorded yet, so there is nothing to count from.
+  final DateTime? since;
+  final String month;
+  final String monthIncome;
+  final String monthSpent;
+  /// source id (null — without a source), name, icon, amount.
+  final List<(int?, String, String?, String)> monthSources;
+
+  bool get hasIncome => since != null;
+
+  factory IncomeBalance.fromJson(Json j) => IncomeBalance(
+        currency: j['currency'] as String,
+        balance: j['balance'] as String,
+        since: parseDate(j['since']),
+        month: j['month'] as String,
+        monthIncome: j['month_income'] as String,
+        monthSpent: j['month_spent'] as String,
+        monthSources: [
+          for (final s in j['month_sources'] as List)
+            ((s as Json)['source_id'] as int?, s['name'] as String, s['icon'] as String?, s['amount'] as String),
+        ],
+      );
+}

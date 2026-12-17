@@ -396,14 +396,16 @@ async def suggestions(m: Membership, query: str | None, limit: int) -> list[Sugg
 
 
 async def sync_version(m: Membership) -> str:
-    """Changes whenever the list, expenses, settlements, members or circle settings change."""
+    """Changes whenever the list, expenses, settlements, incomes, members or circle settings change."""
     from app.modules.circles import service as circles_service  # local imports: avoid cycles
     from app.modules.expenses import service as expenses_service
+    from app.modules.incomes import service as incomes_service
 
     async with db.connection() as conn:
         parts = [
             await repo.sync_stamp(conn, m.circle_id),
             await expenses_service.sync_stamp(conn, m.circle_id),
+            await incomes_service.sync_stamp(conn, m.circle_id),
             str(await circles_service.get_circle(conn, m.circle_id)),
             str(await circles_service.members_joined(conn, m.circle_id)),
         ]

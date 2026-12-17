@@ -77,6 +77,11 @@ async def add_member(
     )
 
 
+async def lock_circle(conn: aiomysql.Connection, circle_id: int) -> None:
+    """Serialises one-time setup in a circle (e.g. its first income sources)."""
+    await fetch_value(conn, "SELECT id FROM circles WHERE id = %s FOR UPDATE", (circle_id,))
+
+
 async def get_membership(
     conn: aiomysql.Connection, circle_id: int, user_id: int, for_update: bool = False
 ) -> dict[str, Any] | None:

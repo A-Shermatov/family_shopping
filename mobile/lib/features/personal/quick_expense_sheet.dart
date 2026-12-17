@@ -42,17 +42,7 @@ class _QuickExpenseFormState extends ConsumerState<_QuickExpenseForm> {
   }
 
   void _press(String key) {
-    setState(() {
-      if (key == 'del') {
-        _amount = _amount.length > 1 ? _amount.substring(0, _amount.length - 1) : '0';
-      } else if (key == ',') {
-        if (!_amount.contains(',')) _amount = '$_amount,';
-      } else if (_amount.contains(',') && _amount.split(',')[1].length >= 2) {
-        return;
-      } else {
-        _amount = _amount == '0' ? key : (_amount.length < 9 ? _amount + key : _amount);
-      }
-    });
+    setState(() => _amount = applyAmountKey(_amount, key));
   }
 
   Future<void> _save(Circle circle, List<Category> categories) async {
@@ -71,6 +61,7 @@ class _QuickExpenseFormState extends ConsumerState<_QuickExpenseForm> {
       ref.invalidate(quickButtonsProvider(circle.id));
     }
     ref.invalidate(recentExpensesProvider(circle.id));
+    ref.invalidate(incomeBalanceProvider(circle.id));
     ref.invalidate(spendingProvider);
     ref.invalidate(reportSummaryProvider);
     ref.invalidate(expensesListProvider);

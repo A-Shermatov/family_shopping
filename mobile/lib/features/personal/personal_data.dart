@@ -4,7 +4,7 @@ import '../../core/api/api_client.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 
-/// «Моё», categories created on the spot, one-tap expenses and «всё моё».
+/// «Моё», categories created on the spot, one-tap expenses, money coming in and «всё моё».
 class PersonalRepository {
   PersonalRepository(this._api);
 
@@ -46,6 +46,29 @@ class PersonalRepository {
     return [for (final j in r['items'] as List) Expense.fromJson(j as Json)];
   }
 
+  Future<List<IncomeSource>> incomeSources(int circleId) async => [
+        for (final j in await _api.get<List<dynamic>>('/circles/$circleId/income-sources')) IncomeSource.fromJson(j as Json),
+      ];
+
+  Future<IncomeSource> createIncomeSource(int circleId, String name, {String? icon}) async => IncomeSource.fromJson(
+        await _api.post<Json>('/circles/$circleId/income-sources', {'name': name, if (icon != null) 'icon': icon}),
+      );
+
+  Future<void> archiveIncomeSource(int circleId, int id) => _api.delete<Json>('/circles/$circleId/income-sources/$id');
+
+  Future<Income> addIncome(int circleId, Json body) async =>
+      Income.fromJson(await _api.post<Json>('/circles/$circleId/incomes', body));
+
+  Future<void> deleteIncome(int circleId, int id) => _api.delete<Json>('/circles/$circleId/incomes/$id');
+
+  Future<List<Income>> recentIncomes(int circleId) async {
+    final r = await _api.get<Json>('/circles/$circleId/incomes', query: {'limit': 50});
+    return [for (final j in r['items'] as List) Income.fromJson(j as Json)];
+  }
+
+  Future<IncomeBalance> balance(int circleId) async =>
+      IncomeBalance.fromJson(await _api.get<Json>('/circles/$circleId/balance'));
+
   Future<Spending> spending(String? month) async =>
       Spending.fromJson(await _api.get<Json>('/me/spending', query: {if (month != null) 'month': month}));
 }
@@ -63,4 +86,18 @@ final recentExpensesProvider = FutureProvider.autoDispose.family<List<Expense>, 
 /// null — the current month; otherwise 'YYYY-MM'.
 final spendingProvider = FutureProvider.autoDispose.family<Spending, String?>(
   (ref, month) => ref.watch(personalRepositoryProvider).spending(month),
+);
+
+/// «Моё» only: Зарплата, Подарок, Долг, Другое and the user's own sources.
+final incomeSourcesProvider = FutureProvider.autoDispose.family<List<IncomeSource>, int>(
+  (ref, circleId) => ref.watch(personalRepositoryProvider).incomeSources(circleId),
+);
+
+final recentIncomesProvider = FutureProvider.autoDispose.family<List<Income>, int>(
+  (ref, circleId) => ref.watch(personalRepositoryProvider).recentIncomes(circleId),
+);
+
+/// «Моё» only: what is left and this month's in and out.
+final incomeBalanceProvider = FutureProvider.autoDispose.family<IncomeBalance, int>(
+  (ref, circleId) => ref.watch(personalRepositoryProvider).balance(circleId),
 );

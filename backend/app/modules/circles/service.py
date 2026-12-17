@@ -22,6 +22,7 @@ get_circle = repo.get_circle
 user_memberships = repo.user_memberships
 membership_counts = repo.membership_counts
 search_circles = repo.search_circles
+lock_circle = repo.lock_circle
 
 
 async def active_member_ids(conn: aiomysql.Connection, circle_id: int) -> list[int]:

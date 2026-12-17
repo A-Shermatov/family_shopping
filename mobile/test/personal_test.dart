@@ -1,5 +1,6 @@
 import 'package:family_shopping/core/models.dart';
 import 'package:family_shopping/core/theme/app_theme.dart';
+import 'package:family_shopping/core/utils/format.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,5 +44,57 @@ void main() {
     final light = categoryStyle('food', '#9a4a00', Brightness.light);
     expect(light.fg, const Color(0xFF9A4A00));
     expect(categoryIcon('bus'), Icons.directions_bus_outlined);
+  });
+
+  test('income and «Моё» balance parse', () {
+    final i = Income.fromJson({
+      'id': 5,
+      'amount': '3000.00',
+      'currency': 'TJS',
+      'title': null,
+      'source': {'id': 1, 'name': 'Зарплата', 'icon': 'salary', 'sort_order': 0},
+      'received_at': '2026-12-17T07:00:00Z',
+      'note': null,
+      'created_at': '2026-12-17T07:00:00Z',
+    });
+    expect(i.label, 'Зарплата');
+    expect(categoryIcon(i.source?.icon), Icons.work_outline_rounded);
+
+    final empty = IncomeBalance.fromJson({
+      'currency': 'TJS',
+      'balance': '0.00',
+      'since': null,
+      'month': '2026-12',
+      'month_income': '0.00',
+      'month_spent': '40.00',
+      'month_sources': <Object>[],
+    });
+    expect(empty.hasIncome, isFalse);
+
+    final b = IncomeBalance.fromJson({
+      'currency': 'TJS',
+      'balance': '-12.50',
+      'since': '2026-12-01T07:00:00Z',
+      'month': '2026-12',
+      'month_income': '200.00',
+      'month_spent': '212.50',
+      'month_sources': [
+        {'source_id': null, 'name': 'Без источника', 'icon': null, 'amount': '200.00'},
+      ],
+    });
+    expect(b.hasIncome, isTrue);
+    expect(parseMoney(b.balance), -12.5);
+    expect(b.monthSources.single.$1, isNull);
+  });
+
+  test('amount keypad', () {
+    var a = '0';
+    for (final k in ['1', '2', ',', '5', '0', '9']) {
+      a = applyAmountKey(a, k);
+    }
+    expect(a, '12,50');
+    expect(applyAmountKey(a, ','), '12,50');
+    expect(applyAmountKey('7', 'del'), '0');
+    expect(moneyForApi('12,50'), '12.50');
   });
 }
