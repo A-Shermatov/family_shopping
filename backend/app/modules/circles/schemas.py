@@ -24,6 +24,7 @@ class CircleUpdateIn(ApiModel):
 class CircleOut(ApiModel):
     id: int
     name: str
+    kind: Literal["family", "personal"] = Field(description="personal — «Моё»: только свои расходы")
     currency: str
     role: Role
     can_view_reports: bool
@@ -88,3 +89,8 @@ class JoinRequestOut(ApiModel):
     status: Literal["pending", "approved", "rejected", "cancelled"]
     created_at: UtcDateTime
     decided_at: UtcDateTime | None
+
+
+class PersonalIn(ApiModel):
+    currency: str = Currency
+    from_circle_id: int | None = Field(default=None, description="Сделать личным круг, где вы единственный участник")

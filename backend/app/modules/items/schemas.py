@@ -18,6 +18,7 @@ class CategoryOut(ApiModel):
     item_type: Literal["product", "service", "both"]
     color: str | None
     icon: str | None
+    monthly_limit: Money | None = None
     is_global: bool
 
 
@@ -26,6 +27,14 @@ class CategoryIn(ApiModel):
     item_type: Literal["product", "service", "both"] = "both"
     color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
     icon: str | None = Field(default=None, max_length=32)
+    monthly_limit: Money | None = Field(default=None, description="Лимит в месяц; предупреждение при 80% и 100%")
+
+
+class CategoryUpdateIn(ApiModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    icon: str | None = Field(default=None, max_length=32)
+    monthly_limit: Money | None = Field(default=None, description="null — без лимита")
 
 
 class ItemCreateIn(ApiModel):

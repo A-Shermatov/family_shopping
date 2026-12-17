@@ -8,6 +8,7 @@ from app.modules.items import service
 from app.modules.items.schemas import (
     CategoryIn,
     CategoryOut,
+    CategoryUpdateIn,
     ClaimOut,
     ItemBatchIn,
     ItemCreateIn,
@@ -32,6 +33,12 @@ async def list_categories(m: Member) -> list[CategoryOut]:
 @router.post("/categories", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)
 async def create_category(body: CategoryIn, m: Member) -> CategoryOut:
     return await service.create_category(m, body.model_dump())
+
+
+@router.patch("/categories/{category_id}", response_model=CategoryOut)
+async def update_category(category_id: int, body: CategoryUpdateIn, m: Manager) -> CategoryOut:
+    """Rename, recolour or set a monthly limit (in «Моё» you are the owner)."""
+    return await service.update_category(m, category_id, body.model_dump(exclude_unset=True))
 
 
 @router.delete("/categories/{category_id}", response_model=OkResponse)

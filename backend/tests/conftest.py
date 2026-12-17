@@ -27,6 +27,7 @@ from app.main import app
 from app.modules.auth.sms import console_sender
 
 TABLES_TO_CLEAN = [
+    "quick_buttons",
     "circle_changes",
     "recurring_items",
     "settlements",

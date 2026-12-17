@@ -10,6 +10,7 @@ from app.core.db import db, fetch_value
 from app.core.errors import install_error_handlers
 from app.modules.auth.router import router as auth_router
 from app.modules.circles.router import router as circles_router
+from app.modules.expenses.router import me_router as spending_router
 from app.modules.expenses.router import router as expenses_router
 from app.modules.items.router import router as items_router
 from app.modules.notifications import service as _notifications  # noqa: F401  (registers event handlers)
@@ -61,6 +62,7 @@ def create_app() -> FastAPI:
         circles_router,
         items_router,
         expenses_router,
+        spending_router,
         platform_admin_router,
         realtime_router,
     ):

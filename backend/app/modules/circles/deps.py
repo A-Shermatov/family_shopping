@@ -21,6 +21,7 @@ class Membership:
     currency: str
     role: str
     can_view_reports_flag: bool
+    kind: str = "family"
 
     @property
     def user_id(self) -> int:
@@ -34,6 +35,11 @@ class Membership:
     def is_manager(self) -> bool:
         """Owner or admin: may approve join requests."""
         return self.role in ("owner", "admin")
+
+    @property
+    def is_personal(self) -> bool:
+        """«Моё»: a one-person circle for one's own expenses."""
+        return self.kind == "personal"
 
     @property
     def can_view_reports(self) -> bool:
@@ -60,6 +66,7 @@ async def circle_member(circle_id: int, user: Annotated[CurrentUser, Depends(get
         currency=row["currency"],
         role=row["role"],
         can_view_reports_flag=bool(row["can_view_reports"]),
+        kind=row["kind"],
     )
 
 

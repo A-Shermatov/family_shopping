@@ -48,6 +48,7 @@ def _circle_out(row: dict[str, Any]) -> CircleOut:
     return CircleOut(
         id=row["id"],
         name=row["name"],
+        kind=row["kind"],
         currency=row["currency"],
         role=row["role"],
         can_view_reports=row["role"] == "owner" or bool(row["can_view_reports"]),
@@ -67,6 +68,59 @@ async def create_circle(user_id: int, name: str, currency: str) -> CircleOut:
         circle_id = await repo.create_circle(conn, name, currency, user_id)
         await repo.add_member(conn, circle_id, user_id, "owner", can_view_reports=True)
     return await get_my_circle(user_id, circle_id)
+
+
+PERSONAL_CATEGORIES = [
+    ("Еда вне дома", "food", "#9A4A00"),
+    ("Проезд", "bus", "#1F5FBF"),
+    ("Такси", "car", "#7A5A00"),
+    ("Кофе и перекусы", "coffee", "#6B4026"),
+    ("Связь", "phone", "#4A3FC4"),
+    ("Развлечения", "fun", "#A3245C"),
+]
+
+
+async def personal_circle(user_id: int, currency: str = "TJS", from_circle_id: int | None = None) -> CircleOut:
+    """«Моё»: returns the user's personal circle, creating it on first use.
+
+    from_circle_id turns an existing circle where the user is the only member
+    (e.g. one they made by hand called «Личное») into the personal one.
+    """
+    async with db.transaction() as conn:
+        existing = await repo.personal_circle_id(conn, user_id)
+        if existing is not None:
+            if from_circle_id is not None and from_circle_id != existing:
+                raise Conflict("Личное пространство уже есть", code="personal_exists")
+            return await _my_circle_in(conn, user_id, existing)
+        if from_circle_id is not None:
+            row = await repo.get_membership(conn, from_circle_id, user_id, for_update=True)
+            if row is None or row["is_archived"] or row["role"] != "owner":
+                raise NotFound("Круг не найден", code="circle_not_found")
+            if len(await repo.members_joined(conn, from_circle_id)) != 1:
+                raise Conflict("Личным можно сделать только круг, где вы одни", code="circle_has_members")
+            await repo.update_circle(conn, from_circle_id, {"kind": "personal"})
+            return await _my_circle_in(conn, user_id, from_circle_id)
+        circle_id = await repo.create_circle(conn, "Моё", currency, user_id, kind="personal")
+        await repo.add_member(conn, circle_id, user_id, "owner", can_view_reports=True)
+        from app.modules.items import service as items_service  # local import: avoids a cycle
+
+        for i, (name, icon, color) in enumerate(PERSONAL_CATEGORIES):
+            await items_service.create_category_row(
+                conn, circle_id=circle_id, name=name, item_type="both", icon=icon, color=color, sort_order=i
+            )
+        return await _my_circle_in(conn, user_id, circle_id)
+
+
+async def _my_circle_in(conn: aiomysql.Connection, user_id: int, circle_id: int) -> CircleOut:
+    for row in await repo.list_user_circles(conn, user_id):
+        if row["id"] == circle_id:
+            return _circle_out(row)
+    raise NotFound("Круг не найден", code="circle_not_found")
+
+
+def _no_people_in_personal(m: Membership) -> None:
+    if m.is_personal:
+        raise Conflict("В «Моё» нельзя приглашать — это только ваши расходы", code="personal_circle")
 
 
 async def list_my_circles(user_id: int) -> list[CircleOut]:
@@ -129,6 +183,7 @@ async def transfer_ownership(conn: aiomysql.Connection, circle_id: int, new_owne
 
 
 async def transfer_my_ownership(m: Membership, new_owner_id: int) -> None:
+    _no_people_in_personal(m)
     if new_owner_id == m.user_id:
         return
     async with db.transaction() as conn:
@@ -238,6 +293,7 @@ async def _invites_out(conn: aiomysql.Connection, viewer_id: int, rows: list[dic
 
 async def create_invite(m: Membership, expires_in_hours: int, max_uses: int | None) -> InviteOut:
     """Any member may invite; the owner or an admin approves the resulting join request."""
+    _no_people_in_personal(m)
     expires_at = utcnow() + timedelta(hours=expires_in_hours)
     async with db.transaction() as conn:
         for _ in range(5):
@@ -310,6 +366,8 @@ async def join_by_code(user_id: int, code: str) -> JoinRequestOut:
         if invite["max_uses"] is not None and invite["uses_count"] >= invite["max_uses"]:
             raise Conflict("Приглашение уже использовано", code="invite_used_up")
         circle = await repo.get_circle(conn, invite["circle_id"])
+        if circle is not None and circle["kind"] == "personal":
+            raise NotFound("Код приглашения не найден", code="invite_not_found")
         if circle is None or circle["is_archived"]:
             raise NotFound("Код приглашения не найден", code="invite_not_found")
 

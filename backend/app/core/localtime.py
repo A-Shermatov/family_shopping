@@ -26,6 +26,21 @@ def month_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
     )
 
 
+def month_bounds_of(year: int, month: int) -> tuple[datetime, datetime]:
+    """[start, end) of a given local month as naive UTC datetimes."""
+    start = datetime(year, month, 1, tzinfo=_tz())
+    end = (start + timedelta(days=32)).replace(day=1)
+    return (
+        start.astimezone(UTC).replace(tzinfo=None),
+        end.astimezone(UTC).replace(tzinfo=None),
+    )
+
+
+def local_date(moment: datetime) -> date:
+    """Local calendar day of a naive UTC datetime."""
+    return moment.replace(tzinfo=UTC).astimezone(_tz()).date()
+
+
 def add_period(day: date, period: str, n: int) -> date:
     if period == "day":
         return day + timedelta(days=n)

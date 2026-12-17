@@ -30,18 +30,32 @@ def category_out(row: dict[str, Any]) -> CategoryOut:
         item_type=row["item_type"],
         color=row["color"],
         icon=row["icon"],
+        monthly_limit=row["monthly_limit"],
         is_global=row["circle_id"] is None,
     )
 
 
 async def list_categories(m: Membership) -> list[CategoryOut]:
+    """In «Моё» only the user's own categories (the global ones are about groceries)."""
     async with db.connection() as conn:
-        return [category_out(r) for r in await repo.list_categories(conn, m.circle_id)]
+        rows = await repo.list_categories(conn, m.circle_id, own_only=m.is_personal)
+        return [category_out(r) for r in rows]
 
 
 async def create_category(m: Membership, data: dict[str, Any]) -> CategoryOut:
     async with db.transaction() as conn:
         category_id = await repo.create_category(conn, circle_id=m.circle_id, **data)
+        return category_out(await repo.get_category(conn, category_id))
+
+
+async def update_category(m: Membership, category_id: int, fields: dict[str, Any]) -> CategoryOut:
+    # name/icon/color can't be cleared; the limit can (null = no limit)
+    fields = {k: v for k, v in fields.items() if v is not None or k == "monthly_limit"}
+    async with db.transaction() as conn:
+        row = await repo.get_category(conn, category_id)
+        if row is None or row["circle_id"] != m.circle_id or row["is_archived"]:
+            raise NotFound("Категория не найдена", code="category_not_found")
+        await repo.update_category(conn, category_id, fields)
         return category_out(await repo.get_category(conn, category_id))
 
 

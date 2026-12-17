@@ -10,7 +10,7 @@ from typing import Any
 import aiomysql
 from fastapi import UploadFile
 
-from app.core import events
+from app.core import events, localtime
 from app.core.config import get_settings
 from app.core.db import db
 from app.core.errors import BadRequest, Conflict, Forbidden, NotFound
@@ -31,9 +31,16 @@ from app.modules.expenses.schemas import (
     ExpenseOut,
     MemberTotal,
     PlaceTotal,
+    QuickButtonIn,
+    QuickButtonOut,
+    QuickUseIn,
     ReportSummary,
     SettlementIn,
     SettlementOut,
+    SpendingCategoryOut,
+    SpendingCircleOut,
+    SpendingDayOut,
+    SpendingOut,
     TransferOut,
     TypeSplit,
 )
@@ -178,7 +185,13 @@ async def checkout(m: Membership, body: CheckoutIn) -> CheckoutOut:
             returned_ids=returned,
         )
         await events.publish(
-            conn, events.EXPENSE_ADDED, circle_id=m.circle_id, expense_id=expense_id, user_id=m.user_id, amount=amount
+            conn,
+            events.EXPENSE_ADDED,
+            circle_id=m.circle_id,
+            expense_id=expense_id,
+            user_id=m.user_id,
+            amount=amount,
+            category_id=body.category_id,
         )
         row = await repo.get_expense(conn, m.circle_id, expense_id)
         expense = (await _expenses_out(conn, m.user_id, [row]))[0]
@@ -210,6 +223,7 @@ async def create_expense(m: Membership, body: ExpenseCreateIn) -> ExpenseOut:
             expense_id=expense_id,
             user_id=m.user_id,
             amount=body.amount,
+            category_id=body.category_id,
         )
         row = await repo.get_expense(conn, m.circle_id, expense_id)
         return (await _expenses_out(conn, m.user_id, [row]))[0]
@@ -571,6 +585,171 @@ async def delete_settlement(m: Membership, settlement_id: int) -> None:
 
 
 sync_stamp = repo.sync_stamp
+
+
+async def category_month_spent(conn: aiomysql.Connection, category_id: int) -> Decimal:
+    start, end = month_bounds()
+    return await repo.category_spent_between(conn, category_id, start, end)
+
+
+# --- quick buttons -----------------------------------------------------------
+
+
+def _quick_out(r: dict[str, Any]) -> QuickButtonOut:
+    return QuickButtonOut(
+        id=r["id"], title=r["title"], amount=r["amount"], category_id=r["category_id"], sort_order=r["sort_order"]
+    )
+
+
+async def list_quick_buttons(m: Membership) -> list[QuickButtonOut]:
+    async with db.connection() as conn:
+        return [_quick_out(r) for r in await repo.list_quick_buttons(conn, m.circle_id, m.user_id)]
+
+
+async def create_quick_button(m: Membership, body: QuickButtonIn) -> QuickButtonOut:
+    async with db.transaction() as conn:
+        await items_service.validate_category(conn, m.circle_id, body.category_id)
+        existing = await repo.list_quick_buttons(conn, m.circle_id, m.user_id)
+        if len(existing) >= 12:
+            raise Conflict("Не больше 12 быстрых кнопок", code="quick_buttons_limit")
+        button_id = await repo.insert_quick_button(
+            conn,
+            {
+                "circle_id": m.circle_id,
+                "user_id": m.user_id,
+                "title": body.title,
+                "amount": body.amount,
+                "category_id": body.category_id,
+                "sort_order": len(existing),
+            },
+        )
+        return _quick_out(await repo.get_quick_button(conn, m.circle_id, m.user_id, button_id))
+
+
+async def _my_button(conn: aiomysql.Connection, m: Membership, button_id: int) -> dict[str, Any]:
+    row = await repo.get_quick_button(conn, m.circle_id, m.user_id, button_id)
+    if row is None:
+        raise NotFound("Кнопка не найдена", code="quick_button_not_found")
+    return row
+
+
+async def update_quick_button(m: Membership, button_id: int, fields: dict[str, Any]) -> QuickButtonOut:
+    async with db.transaction() as conn:
+        await _my_button(conn, m, button_id)
+        if fields.get("category_id") is not None:
+            await items_service.validate_category(conn, m.circle_id, fields["category_id"])
+        await repo.update_quick_button(conn, button_id, fields)
+        return _quick_out(await repo.get_quick_button(conn, m.circle_id, m.user_id, button_id))
+
+
+async def delete_quick_button(m: Membership, button_id: int) -> None:
+    async with db.transaction() as conn:
+        await _my_button(conn, m, button_id)
+        await repo.delete_quick_button(conn, button_id)
+
+
+async def use_quick_button(m: Membership, button_id: int, body: QuickUseIn) -> ExpenseOut:
+    """One tap → an expense with the button's title, category and amount."""
+    async with db.connection() as conn:
+        row = await _my_button(conn, m, button_id)
+    return await create_expense(
+        m,
+        ExpenseCreateIn(
+            amount=body.amount or row["amount"], category_id=row["category_id"], title=row["title"], note=body.note
+        ),
+    )
+
+
+# --- «всё моё»: personal + my part of family circles -------------------------
+
+
+def _my_share(rows: list[dict[str, Any]], members: list[dict[str, Any]], user_id: int) -> list[tuple[Any, Decimal]]:
+    """(spent_at, amount) that is mine: my own unshared spending plus an equal part of each shared expense."""
+    out: list[tuple[Any, Decimal]] = []
+    for e in rows:
+        amount = Decimal(e["amount"])
+        if not e["is_shared"]:
+            if e["paid_by_user_id"] == user_id:
+                out.append((e["spent_at"], amount))
+            continue
+        sharers = [mm["user_id"] for mm in members if mm["joined_at"] <= e["spent_at"]] or [e["paid_by_user_id"]]
+        if user_id in sharers:
+            out.append((e["spent_at"], amount / len(sharers)))
+    return out
+
+
+async def my_spending(user_id: int, month: str | None) -> SpendingOut:
+    today = localtime.today()
+    year, mon = (int(month[:4]), int(month[5:7])) if month else (today.year, today.month)
+    prev_year, prev_mon = (year, mon - 1) if mon > 1 else (year - 1, 12)
+    start, end = localtime.month_bounds_of(year, mon)
+    pstart, pend = localtime.month_bounds_of(prev_year, prev_mon)
+
+    circles = await circles_service.list_my_circles(user_id)
+    personal = next((c for c in circles if c.kind == "personal"), None)
+    families = [c for c in circles if c.kind == "family"]
+    currency = personal.currency if personal else (families[0].currency if families else "TJS")
+
+    by_day: dict[Any, Decimal] = {}
+    by_category: dict[int | None, Decimal] = {}
+    own = family_share = prev_total = Decimal(0)
+    family_out: list[SpendingCircleOut] = []
+    categories: list[dict[str, Any]] = []
+    async with db.connection() as conn:
+        if personal is not None:
+            for e in await repo.expenses_between(conn, personal.id, start, end):
+                amount = Decimal(e["amount"])
+                own += amount
+                by_category[e["category_id"]] = by_category.get(e["category_id"], Decimal(0)) + amount
+                day = localtime.local_date(e["spent_at"])
+                by_day[day] = by_day.get(day, Decimal(0)) + amount
+            prev_total += sum(
+                (Decimal(e["amount"]) for e in await repo.expenses_between(conn, personal.id, pstart, pend)),
+                Decimal(0),
+            )
+            categories = await items_service.category_rows(conn, personal.id, own_only=True)
+        for c in families:
+            members = await circles_service.members_joined(conn, c.id)
+            share = Decimal(0)
+            for spent_at, amount in _my_share(await repo.expenses_between(conn, c.id, start, end), members, user_id):
+                share += amount
+                day = localtime.local_date(spent_at)
+                by_day[day] = by_day.get(day, Decimal(0)) + amount
+            prev_rows = await repo.expenses_between(conn, c.id, pstart, pend)
+            prev_total += sum((a for _, a in _my_share(prev_rows, members, user_id)), Decimal(0))
+            if share:
+                family_share += share
+                family_out.append(SpendingCircleOut(circle_id=c.id, name=c.name, share=share.quantize(CENT)))
+
+    category_out = [
+        SpendingCategoryOut(
+            category_id=cat["id"],
+            name=cat["name"],
+            icon=cat["icon"],
+            color=cat["color"],
+            spent=by_category.get(cat["id"], Decimal(0)).quantize(CENT),
+            limit=cat["monthly_limit"],
+        )
+        for cat in categories
+    ]
+    known = {cat["id"] for cat in categories}
+    other = sum((v for k, v in by_category.items() if k not in known), Decimal(0))
+    if other:
+        category_out.append(
+            SpendingCategoryOut(category_id=None, name="Без категории", icon=None, color=None, spent=other, limit=None)
+        )
+    category_out.sort(key=lambda x: x.spent, reverse=True)
+    return SpendingOut(
+        currency=currency,
+        month=f"{year:04d}-{mon:02d}",
+        total=(own + family_share).quantize(CENT),
+        own=own.quantize(CENT),
+        family_share=family_share.quantize(CENT),
+        prev_total=prev_total.quantize(CENT),
+        categories=category_out,
+        family=family_out,
+        days=[SpendingDayOut(day=d, amount=v.quantize(CENT)) for d, v in sorted(by_day.items())],
+    )
 
 
 # --- platform admin ----------------------------------------------------------

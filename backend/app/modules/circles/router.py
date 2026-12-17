@@ -17,6 +17,7 @@ from app.modules.circles.schemas import (
     JoinRequestOut,
     MemberOut,
     PermissionsIn,
+    PersonalIn,
     RoleIn,
     TransferOwnershipIn,
 )
@@ -43,6 +44,12 @@ async def my_join_requests(user: Me) -> list[JoinRequestOut]:
 async def cancel_join_request(request_id: int, user: Me) -> OkResponse:
     await service.cancel_my_request(user.id, request_id)
     return OkResponse()
+
+
+@router.post("/personal", response_model=CircleOut)
+async def personal(body: PersonalIn, user: Me) -> CircleOut:
+    """«Моё»: my personal circle for my own expenses — returned if it exists, created otherwise."""
+    return await service.personal_circle(user.id, body.currency, body.from_circle_id)
 
 
 @router.post("", response_model=CircleOut, status_code=status.HTTP_201_CREATED)

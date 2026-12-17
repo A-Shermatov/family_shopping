@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -169,3 +170,67 @@ class BalancesOut(ApiModel):
     balances: list[BalanceOut]
     transfers: list[TransferOut] = Field(description="Как рассчитаться меньшим числом переводов")
     settlements: list[SettlementOut]
+
+
+# --- quick buttons ---------------------------------------------------------------
+
+
+class QuickButtonIn(ApiModel):
+    title: str = Field(min_length=1, max_length=60)
+    amount: PositiveMoney
+    category_id: int | None = None
+
+
+class QuickButtonUpdateIn(ApiModel):
+    title: str | None = Field(default=None, min_length=1, max_length=60)
+    amount: PositiveMoney | None = None
+    category_id: int | None = None
+    sort_order: int | None = None
+
+
+class QuickButtonOut(ApiModel):
+    id: int
+    title: str
+    amount: Money
+    category_id: int | None
+    sort_order: int
+
+
+class QuickUseIn(ApiModel):
+    amount: PositiveMoney | None = Field(default=None, description="Другая сумма на этот раз")
+    note: str | None = Field(default=None, max_length=500)
+
+
+# --- «всё моё» -------------------------------------------------------------------
+
+
+class SpendingCategoryOut(ApiModel):
+    category_id: int | None
+    name: str
+    icon: str | None
+    color: str | None
+    spent: Money
+    limit: Money | None
+
+
+class SpendingCircleOut(ApiModel):
+    circle_id: int
+    name: str
+    share: Money = Field(description="Моя часть: мои личные траты там + равная доля общих")
+
+
+class SpendingDayOut(ApiModel):
+    day: date
+    amount: Money
+
+
+class SpendingOut(ApiModel):
+    currency: str
+    month: str = Field(description="YYYY-MM")
+    total: Money
+    own: Money = Field(description="Расходы в «Моё»")
+    family_share: Money
+    prev_total: Money
+    categories: list[SpendingCategoryOut]
+    family: list[SpendingCircleOut]
+    days: list[SpendingDayOut]

@@ -1,10 +1,11 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, File, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from fastapi.responses import FileResponse, Response
 
 from app.core.schemas import OkResponse, Page
+from app.modules.auth.deps import CurrentUser, get_current_user
 from app.modules.circles.deps import Member, ReportsViewer
 from app.modules.expenses import service
 from app.modules.expenses.schemas import (
@@ -14,11 +15,18 @@ from app.modules.expenses.schemas import (
     CheckoutOut,
     ExpenseCreateIn,
     ExpenseOut,
+    QuickButtonIn,
+    QuickButtonOut,
+    QuickButtonUpdateIn,
+    QuickUseIn,
     ReportSummary,
     SettlementIn,
+    SpendingOut,
 )
 
 router = APIRouter(prefix="/circles/{circle_id}", tags=["expenses"])
+me_router = APIRouter(prefix="/me", tags=["expenses"])
+Me = Annotated[CurrentUser, Depends(get_current_user)]
 
 
 @router.post("/expenses/checkout", response_model=CheckoutOut, status_code=status.HTTP_201_CREATED)
@@ -109,3 +117,39 @@ async def add_settlement(body: SettlementIn, m: Member) -> OkResponse:
 async def delete_settlement(settlement_id: int, m: Member) -> OkResponse:
     await service.delete_settlement(m, settlement_id)
     return OkResponse()
+
+
+@router.get("/quick-buttons", response_model=list[QuickButtonOut])
+async def list_quick_buttons(m: Member) -> list[QuickButtonOut]:
+    """My one-tap expenses in this circle («Обед · 25»)."""
+    return await service.list_quick_buttons(m)
+
+
+@router.post("/quick-buttons", response_model=QuickButtonOut, status_code=status.HTTP_201_CREATED)
+async def create_quick_button(body: QuickButtonIn, m: Member) -> QuickButtonOut:
+    return await service.create_quick_button(m, body)
+
+
+@router.patch("/quick-buttons/{button_id}", response_model=QuickButtonOut)
+async def update_quick_button(button_id: int, body: QuickButtonUpdateIn, m: Member) -> QuickButtonOut:
+    return await service.update_quick_button(m, button_id, body.model_dump(exclude_unset=True))
+
+
+@router.delete("/quick-buttons/{button_id}", response_model=OkResponse)
+async def delete_quick_button(button_id: int, m: Member) -> OkResponse:
+    await service.delete_quick_button(m, button_id)
+    return OkResponse()
+
+
+@router.post("/quick-buttons/{button_id}/use", response_model=ExpenseOut, status_code=status.HTTP_201_CREATED)
+async def use_quick_button(button_id: int, m: Member, body: QuickUseIn | None = None) -> ExpenseOut:
+    """Record the expense in one tap (optionally with another amount this time)."""
+    return await service.use_quick_button(m, button_id, body or QuickUseIn())
+
+
+@me_router.get("/spending", response_model=SpendingOut)
+async def my_spending(
+    user: Me, month: Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] = None
+) -> SpendingOut:
+    """«Всё моё» for a month: «Моё» by category plus my part of every family circle."""
+    return await service.my_spending(user.id, month)

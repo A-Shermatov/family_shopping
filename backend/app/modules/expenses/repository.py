@@ -269,3 +269,70 @@ async def sync_stamp(conn: aiomysql.Connection, circle_id: int) -> str:
         (circle_id, circle_id),
     )
     return f"{row['e'] if row else ''}|{row['s'] if row else ''}"
+
+
+async def expenses_between(
+    conn: aiomysql.Connection, circle_id: int, dfrom: datetime, dto: datetime
+) -> list[dict[str, Any]]:
+    return await fetch_all(
+        conn,
+        "SELECT paid_by_user_id, amount, spent_at, is_shared, category_id FROM expenses "
+        "WHERE circle_id = %s AND is_deleted = FALSE AND spent_at >= %s AND spent_at < %s",
+        (circle_id, dfrom, dto),
+    )
+
+
+async def category_spent_between(
+    conn: aiomysql.Connection, category_id: int, dfrom: datetime, dto: datetime
+) -> Decimal:
+    value = await fetch_value(
+        conn,
+        "SELECT COALESCE(SUM(amount), 0) FROM expenses "
+        "WHERE category_id = %s AND is_deleted = FALSE AND spent_at >= %s AND spent_at < %s",
+        (category_id, dfrom, dto),
+    )
+    return Decimal(value or 0)
+
+
+QUICK_COLUMNS = "id, circle_id, user_id, title, category_id, amount, sort_order"
+
+
+async def list_quick_buttons(conn: aiomysql.Connection, circle_id: int, user_id: int) -> list[dict[str, Any]]:
+    return await fetch_all(
+        conn,
+        f"SELECT {QUICK_COLUMNS} FROM quick_buttons WHERE circle_id = %s AND user_id = %s ORDER BY sort_order, id",
+        (circle_id, user_id),
+    )
+
+
+async def get_quick_button(
+    conn: aiomysql.Connection, circle_id: int, user_id: int, button_id: int
+) -> dict[str, Any] | None:
+    return await fetch_one(
+        conn,
+        f"SELECT {QUICK_COLUMNS} FROM quick_buttons WHERE id = %s AND circle_id = %s AND user_id = %s",
+        (button_id, circle_id, user_id),
+    )
+
+
+async def insert_quick_button(conn: aiomysql.Connection, data: dict[str, Any]) -> int:
+    cols = list(data.keys())
+    return await insert(
+        conn,
+        f"INSERT INTO quick_buttons ({', '.join(cols)}) VALUES ({placeholders(cols)})",
+        tuple(data[c] for c in cols),
+    )
+
+
+async def update_quick_button(conn: aiomysql.Connection, button_id: int, fields: dict[str, Any]) -> None:
+    cols = [k for k in fields if k in {"title", "amount", "category_id", "sort_order"}]
+    if not cols:
+        return
+    assignments = ", ".join(f"{c} = %s" for c in cols)
+    await execute(
+        conn, f"UPDATE quick_buttons SET {assignments} WHERE id = %s", (*[fields[c] for c in cols], button_id)
+    )
+
+
+async def delete_quick_button(conn: aiomysql.Connection, button_id: int) -> None:
+    await execute(conn, "DELETE FROM quick_buttons WHERE id = %s", (button_id,))

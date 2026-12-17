@@ -8,15 +8,24 @@ from app.core.db import execute, fetch_all, fetch_one, fetch_value, insert, plac
 # --- circles -----------------------------------------------------------------
 
 
-async def create_circle(conn: aiomysql.Connection, name: str, currency: str, owner_id: int) -> int:
+async def create_circle(
+    conn: aiomysql.Connection, name: str, currency: str, owner_id: int, kind: str = "family"
+) -> int:
     return await insert(
-        conn, "INSERT INTO circles (name, currency, owner_id) VALUES (%s, %s, %s)", (name, currency, owner_id)
+        conn,
+        "INSERT INTO circles (name, kind, currency, owner_id) VALUES (%s, %s, %s, %s)",
+        (name, kind, currency, owner_id),
     )
+
+
+async def personal_circle_id(conn: aiomysql.Connection, user_id: int) -> int | None:
+    value = await fetch_value(conn, "SELECT id FROM circles WHERE personal_owner_id = %s", (user_id,))
+    return int(value) if value else None
 
 
 async def get_circle(conn: aiomysql.Connection, circle_id: int, for_update: bool = False) -> dict[str, Any] | None:
     sql = (
-        "SELECT id, name, currency, monthly_budget, track_balances, owner_id, is_archived, created_at "
+        "SELECT id, name, kind, currency, monthly_budget, track_balances, owner_id, is_archived, created_at "
         "FROM circles WHERE id = %s"
     )
     if for_update:
@@ -25,7 +34,7 @@ async def get_circle(conn: aiomysql.Connection, circle_id: int, for_update: bool
 
 
 async def update_circle(conn: aiomysql.Connection, circle_id: int, fields: dict[str, Any]) -> None:
-    allowed = {"name", "currency", "monthly_budget", "track_balances", "is_archived", "owner_id"}
+    allowed = {"name", "kind", "currency", "monthly_budget", "track_balances", "is_archived", "owner_id"}
     cols = [k for k in fields if k in allowed]
     if not cols:
         return
@@ -36,11 +45,11 @@ async def update_circle(conn: aiomysql.Connection, circle_id: int, fields: dict[
 async def list_user_circles(conn: aiomysql.Connection, user_id: int) -> list[dict[str, Any]]:
     return await fetch_all(
         conn,
-        "SELECT c.id, c.name, c.currency, c.monthly_budget, c.track_balances, c.created_at, "
+        "SELECT c.id, c.name, c.kind, c.currency, c.monthly_budget, c.track_balances, c.created_at, "
         "cm.role, cm.can_view_reports, cm.blocked_until, "
         "(SELECT COUNT(*) FROM circle_members x WHERE x.circle_id = c.id) AS members_count "
         "FROM circle_members cm JOIN circles c ON c.id = cm.circle_id "
-        "WHERE cm.user_id = %s AND c.is_archived = FALSE ORDER BY cm.joined_at",
+        "WHERE cm.user_id = %s AND c.is_archived = FALSE ORDER BY c.kind = 'personal' DESC, cm.joined_at",
         (user_id,),
     )
 
@@ -49,7 +58,7 @@ async def count_user_circles(conn: aiomysql.Connection, user_id: int) -> int:
     value = await fetch_value(
         conn,
         "SELECT COUNT(*) FROM circle_members cm JOIN circles c ON c.id = cm.circle_id "
-        "WHERE cm.user_id = %s AND c.is_archived = FALSE",
+        "WHERE cm.user_id = %s AND c.is_archived = FALSE AND c.kind = 'family'",
         (user_id,),
     )
     return int(value or 0)
@@ -73,7 +82,7 @@ async def get_membership(
 ) -> dict[str, Any] | None:
     sql = (
         "SELECT cm.circle_id, cm.user_id, cm.role, cm.can_view_reports, cm.blocked_until, cm.blocked_reason, "
-        "cm.joined_at, c.name AS circle_name, c.currency, c.is_archived, c.owner_id "
+        "cm.joined_at, c.name AS circle_name, c.kind, c.currency, c.is_archived, c.owner_id "
         "FROM circle_members cm JOIN circles c ON c.id = cm.circle_id "
         "WHERE cm.circle_id = %s AND cm.user_id = %s"
     )

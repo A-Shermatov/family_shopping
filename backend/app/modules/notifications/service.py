@@ -162,27 +162,39 @@ async def _on_purchase(
 
 @events.subscribe(events.EXPENSE_ADDED)
 async def _on_expense_added(
-    conn: aiomysql.Connection, *, circle_id: int, expense_id: int, user_id: int, amount: Decimal
+    conn: aiomysql.Connection,
+    *,
+    circle_id: int,
+    expense_id: int,
+    user_id: int,
+    amount: Decimal,
+    category_id: int | None = None,
 ) -> None:
-    """Warn those who see reports when this month's spending passes 80% and 100% of the budget."""
+    """Warn those who see reports when this month passes 80% / 100% of the budget or of a category limit."""
     circle = await circles_service.get_circle(conn, circle_id)
-    budget = circle["monthly_budget"] if circle else None
-    if not budget:
+    if circle is None:
         return
-    after = await expenses_service.month_spent(conn, circle_id)
-    before = after - Decimal(amount)
-    for share, text in ((Decimal(1), "Бюджет месяца превышен"), (Decimal("0.8"), "Потрачено 80% бюджета")):
-        limit = budget * share
-        if before < limit <= after:
-            await notify(
-                conn,
-                await circles_service.report_viewer_ids(conn, circle_id),
-                kind="budget",
-                title=circle["name"],
-                body=f"{text}: {after:.2f} из {budget:.2f} {circle['currency']}",
-                data={"type": "budget", "circle_id": circle_id},
-            )
-            break
+    checks: list[tuple[str, Decimal, Decimal]] = []
+    if circle["monthly_budget"]:
+        checks.append(("Бюджет месяца", circle["monthly_budget"], await expenses_service.month_spent(conn, circle_id)))
+    if category_id is not None:
+        category = await items_service.get_category_row(conn, category_id)
+        if category and category["monthly_limit"]:
+            spent = await expenses_service.category_month_spent(conn, category_id)
+            checks.append((f"«{category['name']}»", category["monthly_limit"], spent))
+    for label, limit, after in checks:
+        before = after - Decimal(amount)
+        for share, what in ((Decimal(1), "превышен лимит"), (Decimal("0.8"), "потрачено 80%")):
+            if before < limit * share <= after:
+                await notify(
+                    conn,
+                    await circles_service.report_viewer_ids(conn, circle_id),
+                    kind="budget",
+                    title=circle["name"],
+                    body=f"{label}: {what} — {after:.2f} из {limit:.2f} {circle['currency']}",
+                    data={"type": "budget", "circle_id": circle_id},
+                )
+                break
 
 
 @events.subscribe(events.JOIN_REQUESTED)

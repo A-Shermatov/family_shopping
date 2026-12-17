@@ -7,10 +7,19 @@ from app.core.db import execute, execute_many, fetch_all, fetch_one, insert, pla
 
 # --- categories --------------------------------------------------------------
 
-CATEGORY_COLUMNS = "id, circle_id, name, item_type, color, icon, sort_order, is_archived"
+CATEGORY_COLUMNS = "id, circle_id, name, item_type, color, icon, monthly_limit, sort_order, is_archived"
 
 
-async def list_categories(conn: aiomysql.Connection, circle_id: int | None) -> list[dict[str, Any]]:
+async def list_categories(
+    conn: aiomysql.Connection, circle_id: int | None, own_only: bool = False
+) -> list[dict[str, Any]]:
+    if own_only:
+        return await fetch_all(
+            conn,
+            f"SELECT {CATEGORY_COLUMNS} FROM categories WHERE circle_id = %s AND is_archived = FALSE "
+            "ORDER BY sort_order, name",
+            (circle_id,),
+        )
     if circle_id is None:
         return await fetch_all(
             conn, f"SELECT {CATEGORY_COLUMNS} FROM categories WHERE circle_id IS NULL ORDER BY sort_order, name"
@@ -37,16 +46,20 @@ async def create_category(
     color: str | None,
     icon: str | None,
     sort_order: int = 500,
+    monthly_limit: Any = None,
 ) -> int:
     return await insert(
         conn,
-        "INSERT INTO categories (circle_id, name, item_type, color, icon, sort_order) VALUES (%s, %s, %s, %s, %s, %s)",
-        (circle_id, name, item_type, color, icon, sort_order),
+        "INSERT INTO categories (circle_id, name, item_type, color, icon, monthly_limit, sort_order) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (circle_id, name, item_type, color, icon, monthly_limit, sort_order),
     )
 
 
 async def update_category(conn: aiomysql.Connection, category_id: int, fields: dict[str, Any]) -> None:
-    cols = [k for k in fields if k in {"name", "item_type", "color", "icon", "sort_order", "is_archived"}]
+    cols = [
+        k for k in fields if k in {"name", "item_type", "color", "icon", "monthly_limit", "sort_order", "is_archived"}
+    ]
     if not cols:
         return
     assignments = ", ".join(f"{c} = %s" for c in cols)
