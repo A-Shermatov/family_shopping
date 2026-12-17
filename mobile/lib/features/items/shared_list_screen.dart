@@ -11,6 +11,7 @@ import '../../core/widgets/common.dart';
 import '../auth/auth_controller.dart';
 import '../circles/circle_switcher.dart';
 import '../circles/circles_data.dart';
+import '../personal/quick_expense_sheet.dart';
 import 'add_item_sheet.dart';
 import 'item_tile.dart';
 import 'items_data.dart';
@@ -99,6 +100,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
               _MenuRow(icon: Icons.format_list_bulleted_rounded, bg: c.accSoft, fg: c.accInk, title: 'Заявка в общий список', sub: 'Купит тот, кто пойдёт в магазин', onTap: () => Navigator.pop(ctx, 'common')),
               _MenuRow(icon: Icons.favorite_border_rounded, bg: c.carry, fg: c.carryInk, title: 'Себе в список', sub: 'Свои хотелки — купите сами', onTap: () => Navigator.pop(ctx, 'personal')),
               _MenuRow(icon: Icons.storefront_outlined, bg: c.warn, fg: c.warnInk, title: 'Покупка без заявки', sub: 'Зашли в магазин и что-то купили', onTap: () => Navigator.pop(ctx, 'unplanned')),
+              _MenuRow(icon: Icons.payments_outlined, bg: c.sunk, fg: c.text, title: 'Просто расход', sub: 'Сумма и категория — себе в «Моё» или в семью', onTap: () => Navigator.pop(ctx, 'expense')),
             ],
           ),
         ),
@@ -107,6 +109,8 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
     if (!mounted || choice == null) return;
     if (choice == 'unplanned') {
       context.push('/checkout');
+    } else if (choice == 'expense') {
+      await showQuickExpense(context, circle: circle);
     } else {
       await showItemSheet(context, circle, personal: choice == 'personal');
     }

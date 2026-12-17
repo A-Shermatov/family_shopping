@@ -66,7 +66,12 @@ class Circle {
     required this.membersCount,
     this.monthlyBudget,
     this.trackBalances = false,
+    this.kind = 'family',
   });
+
+  /// 'personal' — «Моё»: только свои расходы, без участников и списков.
+  final String kind;
+  bool get isPersonal => kind == 'personal';
 
   final int id;
   final String name;
@@ -92,6 +97,7 @@ class Circle {
         membersCount: j['members_count'] as int,
         monthlyBudget: j['monthly_budget'] as String?,
         trackBalances: j['track_balances'] as bool? ?? false,
+        kind: j['kind'] as String? ?? 'family',
       );
 }
 
@@ -180,7 +186,17 @@ class JoinRequest {
 }
 
 class Category {
-  const Category({required this.id, required this.name, required this.itemType, this.color, this.icon, required this.isGlobal});
+  const Category({
+    required this.id,
+    required this.name,
+    required this.itemType,
+    this.color,
+    this.icon,
+    required this.isGlobal,
+    this.monthlyLimit,
+  });
+
+  final String? monthlyLimit;
 
   final int id;
   final String name;
@@ -198,6 +214,7 @@ class Category {
         color: j['color'] as String?,
         icon: j['icon'] as String?,
         isGlobal: j['is_global'] as bool? ?? true,
+        monthlyLimit: j['monthly_limit'] as String?,
       );
 }
 
@@ -581,5 +598,84 @@ class Balances {
             Transfer(Person.maybe((t as Json)['from_user']), Person.maybe(t['to_user']), t['amount'] as String),
         ],
         settlements: [for (final s in j['settlements'] as List) Settlement.fromJson(s as Json)],
+      );
+}
+
+/// One-tap expense: «Обед · 25».
+class QuickButton {
+  const QuickButton({required this.id, required this.title, required this.amount, this.categoryId});
+
+  final int id;
+  final String title;
+  final String amount;
+  final int? categoryId;
+
+  factory QuickButton.fromJson(Json j) => QuickButton(
+        id: j['id'] as int,
+        title: j['title'] as String,
+        amount: j['amount'] as String,
+        categoryId: j['category_id'] as int?,
+      );
+}
+
+class SpendingCategory {
+  const SpendingCategory({required this.name, required this.spent, this.categoryId, this.icon, this.color, this.limit});
+
+  final int? categoryId;
+  final String name;
+  final String? icon;
+  final String? color;
+  final String spent;
+  final String? limit;
+
+  factory SpendingCategory.fromJson(Json j) => SpendingCategory(
+        categoryId: j['category_id'] as int?,
+        name: j['name'] as String,
+        icon: j['icon'] as String?,
+        color: j['color'] as String?,
+        spent: j['spent'] as String,
+        limit: j['limit'] as String?,
+      );
+}
+
+/// «Всё моё» за месяц: личное + моя часть в семейных кругах.
+class Spending {
+  const Spending({
+    required this.currency,
+    required this.month,
+    required this.total,
+    required this.own,
+    required this.familyShare,
+    required this.prevTotal,
+    required this.categories,
+    required this.family,
+    required this.days,
+  });
+
+  final String currency;
+  final String month;
+  final String total;
+  final String own;
+  final String familyShare;
+  final String prevTotal;
+  final List<SpendingCategory> categories;
+  final List<(int, String, String)> family; // circle id, name, my share
+  final Map<DateTime, double> days;
+
+  factory Spending.fromJson(Json j) => Spending(
+        currency: j['currency'] as String,
+        month: j['month'] as String,
+        total: j['total'] as String,
+        own: j['own'] as String,
+        familyShare: j['family_share'] as String,
+        prevTotal: j['prev_total'] as String,
+        categories: [for (final c in j['categories'] as List) SpendingCategory.fromJson(c as Json)],
+        family: [
+          for (final f in j['family'] as List) ((f as Json)['circle_id'] as int, f['name'] as String, f['share'] as String),
+        ],
+        days: {
+          for (final d in j['days'] as List)
+            DateTime.parse((d as Json)['day'] as String): parseMoney(d['amount']) ?? 0,
+        },
       );
 }

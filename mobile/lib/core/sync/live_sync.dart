@@ -9,6 +9,7 @@ import '../../features/circles/circles_data.dart';
 import '../../features/expenses/expenses_data.dart';
 import '../../features/family/family_data.dart';
 import '../../features/items/items_data.dart';
+import '../../features/personal/personal_data.dart';
 import '../api/api_error.dart';
 import '../offline.dart';
 import '../providers.dart';
@@ -236,6 +237,9 @@ void refreshCircle(WidgetRef ref, int circleId) {
   ref.invalidate(sharedItemsProvider(circleId));
   ref.invalidate(myItemsProvider(circleId));
   ref.invalidate(categoriesProvider(circleId));
+  ref.invalidate(quickButtonsProvider(circleId));
+  ref.invalidate(recentExpensesProvider(circleId));
+  ref.invalidate(spendingProvider);
   ref.invalidate(membersProvider(circleId));
   ref.invalidate(joinRequestsProvider(circleId));
   ref.invalidate(myInviteProvider(circleId));

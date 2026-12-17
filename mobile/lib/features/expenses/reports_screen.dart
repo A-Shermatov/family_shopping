@@ -13,6 +13,7 @@ import '../circles/circles_data.dart';
 import '../family/circle_settings_sheet.dart';
 import '../family/family_data.dart';
 import '../items/items_data.dart';
+import '../personal/my_report_screen.dart';
 import 'expenses_data.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
@@ -107,6 +108,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 ),
               ),
               const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: CardBox(
+                  padding: EdgeInsets.zero,
+                  child: ListTile(
+                    leading: Icon(Icons.account_balance_wallet_outlined, color: context.colors.accInk),
+                    title: const Text('Мои расходы', style: TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: const Text('Личное + моя доля во всех кругах'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const MyReportScreen(pushed: true)),
+                    ),
+                  ),
+                ),
+              ),
               if (circle.canViewReports) _BudgetCard(circle: circle),
               if (circle.canViewReports)
                 _Summary(circleId: circle.id, range: _range, label: _rangeLabel, cur: cur)

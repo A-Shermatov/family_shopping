@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/models.dart';
+import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
+import '../personal/personal_data.dart';
 import 'circles_data.dart';
 
 /// Bottom sheet to switch between circles or add another one.
@@ -30,13 +33,27 @@ Future<void> showCircleSwitcher(BuildContext context) {
                   ListTile(
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     tileColor: circle.id == current?.id ? c.accSoft : null,
-                    leading: Avatar(letter: circle.name.isEmpty ? '?' : String.fromCharCode(circle.name.runes.first), seed: circle.id),
-                    title: Text(circle.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-                    subtitle: Text('${circle.membersCount} уч. · ${_role(circle.role)}'),
+                    leading: circle.isPersonal
+                        ? CircleAvatar(backgroundColor: c.accSoft, child: Icon(Icons.account_balance_wallet_outlined, color: c.accInk))
+                        : Avatar(letter: circle.name.isEmpty ? '?' : String.fromCharCode(circle.name.runes.first), seed: circle.id),
+                    title: Text(circle.isPersonal ? 'Моё' : circle.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: Text(circle.isPersonal ? 'Личные расходы · только вы' : '${circle.membersCount} уч. · ${_role(circle.role)}'),
                     trailing: circle.id == current?.id ? Icon(Icons.check_rounded, color: c.accInk) : null,
                     onTap: () {
                       ref.read(currentCircleIdProvider.notifier).select(circle.id);
                       Navigator.pop(ctx);
+                    },
+                  ),
+                if (!circles.any((x) => x.isPersonal))
+                  ListTile(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    leading: CircleAvatar(backgroundColor: c.accSoft, child: Icon(Icons.account_balance_wallet_outlined, color: c.accInk)),
+                    title: const Text('Моё — личные расходы', style: TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: const Text('Проезд, обед, такси… видите только вы'),
+                    trailing: Icon(Icons.add_rounded, color: c.accInk),
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      await _openPersonal(context, ref, circles);
                     },
                   ),
                 const SizedBox(height: 4),
@@ -63,3 +80,42 @@ String _role(String role) => switch (role) {
       'admin' => 'администратор',
       _ => 'участник',
     };
+
+
+/// Creates «Моё» — or turns a circle where the user is alone (e.g. «Личное») into it.
+Future<void> _openPersonal(BuildContext context, WidgetRef ref, List<Circle> circles) async {
+  final solo = circles.where((x) => !x.isPersonal && x.isOwner && x.membersCount == 1).toList();
+  int? fromId;
+  if (solo.isNotEmpty) {
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Личные расходы'),
+        children: [
+          for (final x in solo)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, x.id),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text('Сделать «${x.name}» личным (расходы сохранятся)'),
+              ),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 0),
+            child: const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('Создать новое «Моё»')),
+          ),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    fromId = choice == 0 ? null : choice;
+  }
+  try {
+    final currency = circles.isNotEmpty ? circles.first.currency : 'TJS';
+    final personal = await ref.read(personalRepositoryProvider).personal(currency: currency, fromCircleId: fromId);
+    ref.invalidate(circlesProvider);
+    await ref.read(currentCircleIdProvider.notifier).select(personal.id);
+  } catch (e) {
+    showError(e);
+  }
+}

@@ -69,6 +69,7 @@ class _CircleSettingsFormState extends ConsumerState<_CircleSettingsForm> {
             style: TextStyle(color: c.muted, fontSize: 12),
           ),
         ),
+        if (!widget.circle.isPersonal) ...[
         const SizedBox(height: 14),
         Material(
           color: c.sunk,
@@ -81,6 +82,7 @@ class _CircleSettingsFormState extends ConsumerState<_CircleSettingsForm> {
             subtitle: Text('Общие расходы делятся поровну между участниками', style: TextStyle(color: c.muted, fontSize: 12)),
           ),
         ),
+        ],
         const SizedBox(height: 16),
         BusyButton(label: 'Сохранить', onPressed: _save),
       ],

@@ -17,15 +17,26 @@ class HomeShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final circle = ref.watch(currentCircleProvider).valueOrNull;
-    final myCount = circle == null ? 0 : (ref.watch(myItemsProvider(circle.id)).valueOrNull?.length ?? 0);
+    final myCount = circle == null || circle.isPersonal ? 0 : (ref.watch(myItemsProvider(circle.id)).valueOrNull?.length ?? 0);
     final online = ref.watch(onlineProvider);
     final pending = ref.watch(pendingItemsProvider).fold<int>(0, (n, p) => n + p.items.length);
-    const tabs = [
-      (Icons.format_list_bulleted_rounded, 'Список'),
-      (Icons.shopping_bag_outlined, 'Мой список'),
-      (Icons.bar_chart_rounded, 'Отчёты'),
-      (Icons.group_outlined, 'Круг'),
-    ];
+    final personal = circle?.isPersonal ?? false;
+    // (branch, icon, label): «Моё» has no shopping lists.
+    final tabs = personal
+        ? const [
+            (0, Icons.home_outlined, 'Обзор'),
+            (2, Icons.bar_chart_rounded, 'Отчёты'),
+            (3, Icons.more_horiz_rounded, 'Ещё'),
+          ]
+        : const [
+            (0, Icons.format_list_bulleted_rounded, 'Список'),
+            (1, Icons.shopping_bag_outlined, 'Мой список'),
+            (2, Icons.bar_chart_rounded, 'Отчёты'),
+            (3, Icons.group_outlined, 'Круг'),
+          ];
+    if (personal && shell.currentIndex == 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => shell.goBranch(0));
+    }
     return Scaffold(
       body: shell,
       extendBody: true,
@@ -67,14 +78,14 @@ class HomeShell extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              for (var i = 0; i < tabs.length; i++)
+              for (final (branch, icon, label) in tabs)
                 Expanded(
                   child: _Tab(
-                    icon: tabs[i].$1,
-                    label: tabs[i].$2,
-                    selected: shell.currentIndex == i,
-                    badge: i == 1 && myCount > 0 ? '$myCount' : null,
-                    onTap: () => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+                    icon: icon,
+                    label: label,
+                    selected: shell.currentIndex == branch,
+                    badge: branch == 1 && myCount > 0 ? '$myCount' : null,
+                    onTap: () => shell.goBranch(branch, initialLocation: branch == shell.currentIndex),
                   ),
                 ),
             ],

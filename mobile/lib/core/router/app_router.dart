@@ -8,11 +8,10 @@ import '../../features/circles/circle_screen.dart';
 import '../../features/circles/circles_data.dart';
 import '../../features/circles/onboarding_screen.dart';
 import '../../features/expenses/checkout_screen.dart';
-import '../../features/expenses/reports_screen.dart';
 import '../../features/items/my_list_screen.dart';
-import '../../features/items/shared_list_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/shell/home_shell.dart';
+import '../../features/shell/tab_roots.dart';
 import '../sync/live_sync.dart';
 
 /// Rebuilds the router's redirect whenever the session or circles change.
@@ -58,10 +57,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => LiveSync(child: HomeShell(shell: shell)),
         branches: [
-          StatefulShellBranch(routes: [GoRoute(path: '/list', builder: (_, __) => const SharedListScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/list', builder: (_, __) => const HomeTabRoot())]),
           StatefulShellBranch(routes: [GoRoute(path: '/my', builder: (_, __) => const MyListScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/reports', builder: (_, __) => const ReportsScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/circle', builder: (_, __) => const CircleScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/reports', builder: (_, __) => const ReportsTabRoot())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/circle', builder: (_, __) => const CircleTabRoot())]),
         ],
       ),
     ],

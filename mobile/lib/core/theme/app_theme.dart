@@ -156,6 +156,30 @@ extension AppColorsX on BuildContext {
   return (bg: Color(pair.$1), fg: Color(pair.$2));
 }
 
+/// Colours a user can pick for their own categories (stored as the light «ink» hex).
+const categoryPalette = ['#9A4A00', '#1F5FBF', '#7A5A00', '#6B4026', '#4A3FC4', '#A3245C', '#0B6A63', '#0B6646'];
+
+/// Icons a user can pick for their own categories.
+const categoryIconKeys = ['food', 'bus', 'car', 'coffee', 'phone', 'fun', 'gym', 'heart', 'gift', 'home', 'cart', 'study', 'clothes', 'pet'];
+
+/// Soft background + ink for a category: its own colour if it has one, else by icon.
+({Color bg, Color fg}) categoryStyle(String? icon, String? color, Brightness brightness) {
+  const pairs = <String, (int, int, int, int)>{
+    '#9A4A00': (0xFFFFE9D6, 0xFF9A4A00, 0xFF3A2A1A, 0xFFFFB36B),
+    '#1F5FBF': (0xFFDDEBFF, 0xFF1F5FBF, 0xFF1B2B45, 0xFF8FB8FF),
+    '#7A5A00': (0xFFFFF3C4, 0xFF7A5A00, 0xFF3A3216, 0xFFF3D36A),
+    '#6B4026': (0xFFEFE3D9, 0xFF6B4026, 0xFF33271F, 0xFFE0B896),
+    '#4A3FC4': (0xFFECE9FF, 0xFF4A3FC4, 0xFF27244F, 0xFFB9B2FF),
+    '#A3245C': (0xFFFDE3EE, 0xFFA3245C, 0xFF3D1D2C, 0xFFFF9CC8),
+    '#0B6A63': (0xFFD5F3F0, 0xFF0B6A63, 0xFF123635, 0xFF6FE0D7),
+    '#0B6646': (0xFFDCF2E6, 0xFF0B6646, 0xFF16372A, 0xFF7FE6B3),
+  };
+  final p = pairs[color?.toUpperCase()];
+  if (p == null) return categoryColors(icon, brightness);
+  final dark = brightness == Brightness.dark;
+  return (bg: Color(dark ? p.$3 : p.$1), fg: Color(dark ? p.$4 : p.$2));
+}
+
 IconData categoryIcon(String? icon, {bool service = false}) {
   switch (icon) {
     case 'milk':
@@ -182,6 +206,30 @@ IconData categoryIcon(String? icon, {bool service = false}) {
       return Icons.child_friendly_outlined;
     case 'soap':
       return Icons.soap_outlined;
+    case 'food':
+      return Icons.restaurant_outlined;
+    case 'bus':
+      return Icons.directions_bus_outlined;
+    case 'coffee':
+      return Icons.local_cafe_outlined;
+    case 'phone':
+      return Icons.smartphone_outlined;
+    case 'fun':
+      return Icons.celebration_outlined;
+    case 'gym':
+      return Icons.fitness_center_outlined;
+    case 'heart':
+      return Icons.favorite_border_rounded;
+    case 'gift':
+      return Icons.card_giftcard_outlined;
+    case 'cart':
+      return Icons.shopping_cart_outlined;
+    case 'study':
+      return Icons.school_outlined;
+    case 'clothes':
+      return Icons.checkroom_outlined;
+    case 'pet':
+      return Icons.pets_outlined;
     default:
       return service ? Icons.handyman_outlined : Icons.shopping_bag_outlined;
   }
