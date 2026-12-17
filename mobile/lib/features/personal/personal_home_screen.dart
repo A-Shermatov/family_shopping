@@ -141,7 +141,7 @@ class PersonalHomeScreen extends ConsumerWidget {
                         children: [
                           _HeroChip('Личное · ${formatMoney(spending.own, compact: true)}'),
                           if ((parseMoney(spending.familyShare) ?? 0) > 0)
-                            _HeroChip('Моя доля в семье · ${formatMoney(spending.familyShare, compact: true)}'),
+                            _HeroChip('Моё в семье · ${formatMoney(spending.familyShare, compact: true)}'),
                         ],
                       ),
                     ],

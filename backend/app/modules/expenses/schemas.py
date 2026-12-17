@@ -12,6 +12,9 @@ from app.modules.users.schemas import PersonRef
 class PurchasedItemIn(ApiModel):
     item_id: int
     price: Money | None = None
+    shared: bool | None = Field(
+        default=None, description="Делить в круге; по умолчанию — да, кроме «себе» (и если shared=false у покупки)"
+    )
 
 
 class ExtraItemIn(ApiModel):
@@ -23,6 +26,7 @@ class ExtraItemIn(ApiModel):
     unit: str | None = Field(default=None, max_length=20)
     category_id: int | None = None
     price: Money | None = None
+    shared: bool | None = None
 
 
 class CheckoutIn(ApiModel):
@@ -67,6 +71,7 @@ class ExpenseLineOut(ApiModel):
     item_type: Literal["product", "service"]
     source: Literal["request", "personal", "unplanned"]
     amount: Money | None
+    shared: bool
 
 
 class ExpenseOut(ApiModel):
@@ -81,6 +86,7 @@ class ExpenseOut(ApiModel):
     note: str | None
     has_receipt: bool
     is_shared: bool
+    shared_amount: Money = Field(description="Часть суммы, которая делится поровну")
     lines: list[ExpenseLineOut]
     created_at: UtcDateTime
 
@@ -216,7 +222,10 @@ class SpendingCategoryOut(ApiModel):
 class SpendingCircleOut(ApiModel):
     circle_id: int
     name: str
-    share: Money = Field(description="Моя часть: мои личные траты там + равная доля общих")
+    share: Money = Field(description="Моя часть в этом круге")
+    mode: Literal["share", "paid"] = Field(
+        description="share — «кто кому должен» включён: моё + равная доля общего; paid — выключен: что я оплатил"
+    )
 
 
 class SpendingDayOut(ApiModel):

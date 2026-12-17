@@ -150,7 +150,7 @@ class _MyReportScreenState extends ConsumerState<MyReportScreen> {
                           icon: null,
                           color: '#4A3FC4',
                           familyIcon: true,
-                          name: 'Доля в «${f.$2}»',
+                          name: f.$4 == 'share' ? 'Доля в «${f.$2}»' : 'Оплатил в «${f.$2}»',
                           spent: parseMoney(f.$3) ?? 0,
                           limit: null,
                           scale: maxCat,
@@ -164,7 +164,8 @@ class _MyReportScreenState extends ConsumerState<MyReportScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
                 child: Text(
-                  'Доля в семье: ваши личные траты там плюс равная часть общих покупок.',
+                  'Где включено «Кто кому должен» — ваши траты «себе» плюс равная часть того, что делим. '
+                  'Где выключено — просто то, что вы оплатили.',
                   style: TextStyle(color: c.muted, fontSize: 12),
                 ),
               ),

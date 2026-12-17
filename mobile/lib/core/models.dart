@@ -659,7 +659,8 @@ class Spending {
   final String familyShare;
   final String prevTotal;
   final List<SpendingCategory> categories;
-  final List<(int, String, String)> family; // circle id, name, my share
+  /// circle id, name, my part, mode: 'share' (split on) or 'paid' (what I paid).
+  final List<(int, String, String, String)> family;
   final Map<DateTime, double> days;
 
   factory Spending.fromJson(Json j) => Spending(
@@ -671,7 +672,8 @@ class Spending {
         prevTotal: j['prev_total'] as String,
         categories: [for (final c in j['categories'] as List) SpendingCategory.fromJson(c as Json)],
         family: [
-          for (final f in j['family'] as List) ((f as Json)['circle_id'] as int, f['name'] as String, f['share'] as String),
+          for (final f in j['family'] as List)
+            ((f as Json)['circle_id'] as int, f['name'] as String, f['share'] as String, f['mode'] as String? ?? 'share'),
         ],
         days: {
           for (final d in j['days'] as List)

@@ -8,7 +8,7 @@ from app.core.db import execute, execute_many, fetch_all, fetch_one, fetch_value
 
 EXPENSE_COLUMNS = (
     "id, circle_id, paid_by_user_id, title, amount, currency, category_id, place, receipt_path, spent_at, note, "
-    "is_shared, is_deleted, created_at"
+    "is_shared, shared_amount, is_deleted, created_at"
 )
 
 
@@ -19,11 +19,13 @@ async def insert_expense(conn: aiomysql.Connection, data: dict[str, Any]) -> int
     )
 
 
-async def insert_lines(conn: aiomysql.Connection, expense_id: int, lines: list[tuple[int, Decimal | None]]) -> None:
+async def insert_lines(
+    conn: aiomysql.Connection, expense_id: int, lines: list[tuple[int, Decimal | None, bool]]
+) -> None:
     await execute_many(
         conn,
-        "INSERT INTO expense_items (expense_id, item_id, allocated_amount) VALUES (%s, %s, %s)",
-        [(expense_id, item_id, amount) for item_id, amount in lines],
+        "INSERT INTO expense_items (expense_id, item_id, allocated_amount, is_shared) VALUES (%s, %s, %s, %s)",
+        [(expense_id, item_id, amount, shared) for item_id, amount, shared in lines],
     )
 
 
@@ -76,7 +78,7 @@ async def lines_for(conn: aiomysql.Connection, expense_ids: list[int]) -> list[d
         return []
     return await fetch_all(
         conn,
-        f"SELECT expense_id, item_id, allocated_amount FROM expense_items "
+        f"SELECT expense_id, item_id, allocated_amount, is_shared FROM expense_items "
         f"WHERE expense_id IN ({placeholders(expense_ids)}) ORDER BY item_id",
         tuple(expense_ids),
     )
@@ -219,8 +221,8 @@ async def spent_between(conn: aiomysql.Connection, circle_id: int, dfrom: dateti
 async def shared_expenses(conn: aiomysql.Connection, circle_id: int) -> list[dict[str, Any]]:
     return await fetch_all(
         conn,
-        "SELECT paid_by_user_id, amount, spent_at FROM expenses "
-        "WHERE circle_id = %s AND is_deleted = FALSE AND is_shared = TRUE",
+        "SELECT paid_by_user_id, shared_amount AS amount, spent_at FROM expenses "
+        "WHERE circle_id = %s AND is_deleted = FALSE AND shared_amount > 0",
         (circle_id,),
     )
 
@@ -276,7 +278,7 @@ async def expenses_between(
 ) -> list[dict[str, Any]]:
     return await fetch_all(
         conn,
-        "SELECT paid_by_user_id, amount, spent_at, is_shared, category_id FROM expenses "
+        "SELECT paid_by_user_id, amount, shared_amount, spent_at, category_id FROM expenses "
         "WHERE circle_id = %s AND is_deleted = FALSE AND spent_at >= %s AND spent_at < %s",
         (circle_id, dfrom, dto),
     )

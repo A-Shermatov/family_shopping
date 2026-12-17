@@ -76,6 +76,7 @@ async def _expenses_out(conn: aiomysql.Connection, viewer_id: int, rows: list[di
                 item_type=item["item_type"],
                 source=item["source"],
                 amount=ln["allocated_amount"],
+                shared=bool(ln["is_shared"]),
             )
         )
     return [
@@ -93,6 +94,7 @@ async def _expenses_out(conn: aiomysql.Connection, viewer_id: int, rows: list[di
             note=r["note"],
             has_receipt=bool(r["receipt_path"]),
             is_shared=bool(r["is_shared"]),
+            shared_amount=r["shared_amount"],
             lines=by_expense.get(r["id"], []),
             created_at=r["created_at"],
         )
@@ -110,6 +112,21 @@ def _spent_at(value: datetime | None) -> datetime:
 
 
 # --- checkout ----------------------------------------------------------------
+
+
+def _shared_part(amount: Decimal, lines: list[tuple[int, Decimal | None, bool]], shared: bool) -> Decimal:
+    """How much of the receipt is split in the circle.
+
+    All lines shared → the whole receipt; none → 0; a mix → the prices of the shared lines.
+    """
+    if not lines:
+        return amount if shared else ZERO
+    flags = [s for _, _, s in lines]
+    if all(flags):
+        return amount
+    if not any(flags):
+        return ZERO
+    return min(amount, sum((p for _, p, s in lines if s and p is not None), ZERO))
 
 
 async def checkout(m: Membership, body: CheckoutIn) -> CheckoutOut:
@@ -133,17 +150,28 @@ async def checkout(m: Membership, body: CheckoutIn) -> CheckoutOut:
                 "Некоторые позиции не числятся за вами", code="items_not_assigned", details={"item_ids": missing}
             )
 
-        lines: list[tuple[int, Decimal | None]] = [(p.item_id, p.price) for p in body.purchased]
+        def share_line(explicit: bool | None, personal: bool) -> bool:
+            # Nothing is split with «shared: false»; otherwise everything but my own wishes, unless chosen per line.
+            if not body.shared:
+                return False
+            return explicit if explicit is not None else not personal
+
+        lines: list[tuple[int, Decimal | None, bool]] = [
+            (p.item_id, p.price, share_line(p.shared, mine_by_id[p.item_id]["source"] == "personal"))
+            for p in body.purchased
+        ]
         for extra in body.extra_items:
             data = extra.model_dump()
+            explicit = data.pop("shared")
             data["purchased_at"] = spent_at
             item_id = await items_service.create_unplanned(conn, m.circle_id, m.user_id, data)
-            lines.append((item_id, extra.price))
+            lines.append((item_id, extra.price, share_line(explicit, False)))
 
-        priced_sum = sum((price for _, price in lines if price is not None), ZERO)
+        priced_sum = sum((price for _, price, _ in lines if price is not None), ZERO)
         amount = body.amount if body.amount is not None else priced_sum
         if amount <= 0:
             raise BadRequest("Укажите сумму по чеку или цены позиций", code="amount_required")
+        shared_amount = _shared_part(amount, lines, body.shared)
 
         expense_id = await repo.insert_expense(
             conn,
@@ -157,7 +185,8 @@ async def checkout(m: Membership, body: CheckoutIn) -> CheckoutOut:
                 "place": body.place,
                 "spent_at": spent_at,
                 "note": body.note,
-                "is_shared": body.shared,
+                "is_shared": shared_amount > 0,
+                "shared_amount": shared_amount,
             },
         )
         if lines:
@@ -214,6 +243,7 @@ async def create_expense(m: Membership, body: ExpenseCreateIn) -> ExpenseOut:
                 "spent_at": _spent_at(body.spent_at),
                 "note": body.note,
                 "is_shared": body.shared,
+                "shared_amount": body.amount if body.shared else ZERO,
             },
         )
         await events.publish(
@@ -663,18 +693,30 @@ async def use_quick_button(m: Membership, button_id: int, body: QuickUseIn) -> E
 # --- «всё моё»: personal + my part of family circles -------------------------
 
 
-def _my_share(rows: list[dict[str, Any]], members: list[dict[str, Any]], user_id: int) -> list[tuple[Any, Decimal]]:
-    """(spent_at, amount) that is mine: my own unshared spending plus an equal part of each shared expense."""
+def _my_share(
+    rows: list[dict[str, Any]], members: list[dict[str, Any]], user_id: int, split: bool
+) -> list[tuple[Any, Decimal]]:
+    """(spent_at, amount) that is mine in a family circle.
+
+    split («кто кому должен» on): what I paid that isn't shared + an equal part of every shared part.
+    Otherwise nothing is split: simply what I paid.
+    """
     out: list[tuple[Any, Decimal]] = []
     for e in rows:
         amount = Decimal(e["amount"])
-        if not e["is_shared"]:
-            if e["paid_by_user_id"] == user_id:
+        mine = e["paid_by_user_id"] == user_id
+        if not split:
+            if mine:
                 out.append((e["spent_at"], amount))
             continue
-        sharers = [mm["user_id"] for mm in members if mm["joined_at"] <= e["spent_at"]] or [e["paid_by_user_id"]]
-        if user_id in sharers:
-            out.append((e["spent_at"], amount / len(sharers)))
+        shared = Decimal(e["shared_amount"])
+        part = amount - shared if mine else Decimal(0)
+        if shared > 0:
+            sharers = [mm["user_id"] for mm in members if mm["joined_at"] <= e["spent_at"]] or [e["paid_by_user_id"]]
+            if user_id in sharers:
+                part += shared / len(sharers)
+        if part > 0:
+            out.append((e["spent_at"], part))
     return out
 
 
@@ -711,15 +753,21 @@ async def my_spending(user_id: int, month: str | None) -> SpendingOut:
         for c in families:
             members = await circles_service.members_joined(conn, c.id)
             share = Decimal(0)
-            for spent_at, amount in _my_share(await repo.expenses_between(conn, c.id, start, end), members, user_id):
+            split = c.track_balances
+            rows = await repo.expenses_between(conn, c.id, start, end)
+            for spent_at, amount in _my_share(rows, members, user_id, split):
                 share += amount
                 day = localtime.local_date(spent_at)
                 by_day[day] = by_day.get(day, Decimal(0)) + amount
             prev_rows = await repo.expenses_between(conn, c.id, pstart, pend)
-            prev_total += sum((a for _, a in _my_share(prev_rows, members, user_id)), Decimal(0))
+            prev_total += sum((a for _, a in _my_share(prev_rows, members, user_id, split)), Decimal(0))
             if share:
                 family_share += share
-                family_out.append(SpendingCircleOut(circle_id=c.id, name=c.name, share=share.quantize(CENT)))
+                family_out.append(
+                    SpendingCircleOut(
+                        circle_id=c.id, name=c.name, share=share.quantize(CENT), mode="share" if split else "paid"
+                    )
+                )
 
     category_out = [
         SpendingCategoryOut(

@@ -78,13 +78,50 @@ async def test_all_my_spending(make_user):
     await me.post(f"/circles/{family}/expenses", json={"amount": "30", "shared": False})  # only mine
     await wife.post(f"/circles/{family}/expenses", json={"amount": "70", "shared": False})  # only hers
 
+    # «Кто кому должен» is off in the family: nothing is split, my part is what I paid.
     r = await me.get("/me/spending")
     assert r.status_code == 200, r.text
     s = r.json()
+    assert s["own"] == "28.00" and s["family_share"] == "30.00" and s["total"] == "58.00"
+    assert s["family"] == [{"circle_id": family, "name": "Семья", "share": "30.00", "mode": "paid"}]
+
+    # Turned on: my unshared 30 + half of the shared 100.
+    await me.patch(f"/circles/{family}", json={"track_balances": True})
+    s = (await me.get("/me/spending")).json()
     assert s["own"] == "28.00" and s["family_share"] == "80.00" and s["total"] == "108.00"
-    assert s["family"] == [{"circle_id": family, "name": "Семья", "share": "80.00"}]
+    assert s["family"] == [{"circle_id": family, "name": "Семья", "share": "80.00", "mode": "share"}]
     top = s["categories"][0]
     assert (top["name"], top["spent"]) == ("Еда вне дома", "25.00")
     today = localtime.today().isoformat()
     assert s["days"] == [{"day": today, "amount": "108.00"}]
     assert (await me.get("/me/spending", params={"month": "2020-13"})).status_code == 422
+
+
+async def test_checkout_splits_only_the_marked_lines(make_user):
+    mom = await make_user("Мама")
+    son = await make_user("Сын")
+    family = await circle_with_members(mom, son)
+    await mom.patch(f"/circles/{family}", json={"track_balances": True})
+    milk = (await son.post(f"/circles/{family}/items", json={"title": "Молоко", "price": "20"})).json()
+    games = (await son.post(f"/circles/{family}/items", json={"title": "Игра", "price": "100"})).json()
+    await son.post(f"/circles/{family}/items/claim-all")
+    r = await son.post(
+        f"/circles/{family}/expenses/checkout",
+        json={
+            "purchased": [
+                {"item_id": milk["id"], "price": "20"},
+                {"item_id": games["id"], "price": "100", "shared": False},
+            ],
+            "extra_items": [{"title": "Хлеб", "price": "6"}],
+        },
+    )
+    assert r.status_code == 201, r.text
+    expense = r.json()["expense"]
+    assert expense["amount"] == "126.00" and expense["shared_amount"] == "26.00"
+    assert {ln["title"]: ln["shared"] for ln in expense["lines"]} == {"Молоко": True, "Игра": False, "Хлеб": True}
+
+    # Mom owes half of milk + bread only.
+    body = (await mom.get(f"/circles/{family}/balances")).json()
+    assert [(t["from_user"]["id"], t["to_user"]["id"], t["amount"]) for t in body["transfers"]] == [
+        (mom.id, son.id, "13.00")
+    ]

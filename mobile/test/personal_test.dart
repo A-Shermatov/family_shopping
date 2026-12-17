@@ -16,13 +16,14 @@ void main() {
         {'category_id': 1, 'name': 'Еда вне дома', 'icon': 'food', 'color': '#9A4A00', 'spent': '25.00', 'limit': '800.00'},
       ],
       'family': [
-        {'circle_id': 7, 'name': 'Семья', 'share': '80.00'},
+        {'circle_id': 7, 'name': 'Семья', 'share': '80.00', 'mode': 'paid'},
       ],
       'days': [
         {'day': '2026-12-17', 'amount': '108.00'},
       ],
     });
     expect(s.family.single.$2, 'Семья');
+    expect(s.family.single.$4, 'paid');
     expect(s.days[DateTime(2026, 12, 17)], 108);
     expect(s.categories.single.limit, '800.00');
   });

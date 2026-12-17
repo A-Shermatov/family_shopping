@@ -17,6 +17,7 @@ import 'expenses_data.dart';
 class _Extra {
   final title = TextEditingController();
   final price = TextEditingController();
+  bool shared = true;
 
   void dispose() {
     title.dispose();
@@ -46,14 +47,21 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   int? _categoryId;
   XFile? _receipt;
 
-  /// null — decide automatically: only my own wishes → not shared.
-  bool? _shared;
+  /// «Кто кому должен»: which lines are split in the circle (default: all but my own wishes).
+  final Map<int, bool> _lineShared = {};
 
-  bool _isShared(List<Item> mine) {
-    if (_shared != null) return _shared!;
-    final bought = mine.where((i) => _checked[i.id] ?? true).toList();
-    final onlyMine = bought.isNotEmpty && bought.every((i) => i.isPersonal) && _extras.isEmpty;
-    return !onlyMine;
+  bool _sharedItem(Item item) => _lineShared[item.id] ?? !item.isPersonal;
+
+  /// Sum of the ticked lines that will be split.
+  double _sharedSum(List<Item> mine) {
+    var sum = 0.0;
+    for (final item in mine) {
+      if ((_checked[item.id] ?? true) && _sharedItem(item)) sum += parseMoney(_priceFor(item).text) ?? 0;
+    }
+    for (final e in _extras) {
+      if (e.shared) sum += parseMoney(e.price.text) ?? 0;
+    }
+    return sum;
   }
 
   bool get _amountEdited => _amount.text.trim().isNotEmpty;
@@ -97,11 +105,21 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   Future<void> _submit(Circle circle, List<Item> mine) async {
     final purchased = [
       for (final item in mine)
-        if (_checked[item.id] ?? true) {'item_id': item.id, 'price': moneyForApi(_priceFor(item).text)},
+        if (_checked[item.id] ?? true)
+          {
+            'item_id': item.id,
+            'price': moneyForApi(_priceFor(item).text),
+            if (circle.trackBalances) 'shared': _sharedItem(item),
+          },
     ];
     final extras = [
       for (final e in _extras)
-        if (e.title.text.trim().isNotEmpty) {'title': e.title.text.trim(), 'price': moneyForApi(e.price.text)},
+        if (e.title.text.trim().isNotEmpty)
+          {
+            'title': e.title.text.trim(),
+            'price': moneyForApi(e.price.text),
+            if (circle.trackBalances) 'shared': e.shared,
+          },
     ];
     final amount = _amountEdited ? moneyForApi(_amount.text) : null;
     if (purchased.isEmpty && extras.isEmpty && amount == null) {
@@ -119,7 +137,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       if (place.isNotEmpty) 'place': place,
       if (_categoryId != null) 'category_id': _categoryId,
       if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
-      'shared': _isShared(mine),
     });
     await _rememberPlace(place);
     if (_receipt != null) {
@@ -217,6 +234,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           tag: item.isPersonal ? 'моя хотелка' : 'из общего списка',
                           tagColor: item.isPersonal ? c.carryInk : c.muted,
                           price: _priceFor(item),
+                          shared: circle.trackBalances ? _sharedItem(item) : null,
+                          onShared: () => setState(() => _lineShared[item.id] = !_sharedItem(item)),
                           onToggle: () => setState(() => _checked[item.id] = !(_checked[item.id] ?? true)),
                           onChanged: () => setState(() {}),
                         ),
@@ -226,6 +245,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           child: Row(
                             children: [
                               Expanded(child: TextField(controller: e.title, decoration: const InputDecoration(hintText: 'Что купили без заявки', isDense: true))),
+                              if (circle.trackBalances) _ShareToggle(shared: e.shared, onTap: () => setState(() => e.shared = !e.shared)),
                               const SizedBox(width: 8),
                               SizedBox(width: 84, child: _PriceField(controller: e.price, onChanged: () => setState(() {}))),
                               IconButton(
@@ -330,18 +350,21 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 TextField(controller: _note, decoration: const InputDecoration(labelText: 'Комментарий (необязательно)')),
                 if (circle.trackBalances) ...[
                   const SizedBox(height: 10),
-                  Material(
-                    color: context.colors.sunk,
-                    borderRadius: BorderRadius.circular(16),
-                    child: SwitchListTile(
-                      value: _isShared(mine),
-                      onChanged: (v) => setState(() => _shared = v),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      title: const Text('Общий расход', style: TextStyle(fontWeight: FontWeight.w800)),
-                      subtitle: Text(
-                        _isShared(mine) ? 'Делится поровну между участниками' : 'Только для себя — в долги не идёт',
-                        style: TextStyle(color: context.colors.muted, fontSize: 12),
-                      ),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: context.colors.sunk, borderRadius: BorderRadius.circular(16)),
+                    child: Row(
+                      children: [
+                        Icon(Icons.group_outlined, color: context.colors.accInk),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Делим в круге: ${formatMoney(_sharedSum(mine), compact: true)} $cur. '
+                            'Кнопкой у позиции переключайте «делим / себе».',
+                            style: TextStyle(color: context.colors.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -367,8 +390,13 @@ class _LineRow extends StatelessWidget {
     required this.price,
     required this.onToggle,
     required this.onChanged,
+    this.shared,
+    this.onShared,
   });
 
+  /// null — «кто кому должен» is off, no toggle.
+  final bool? shared;
+  final VoidCallback? onShared;
   final bool checked;
   final String title;
   final String tag;
@@ -398,6 +426,7 @@ class _LineRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (shared != null && checked) _ShareToggle(shared: shared!, onTap: onShared!),
             SizedBox(width: 84, child: _PriceField(controller: price, onChanged: onChanged, enabled: checked)),
           ],
         ),
@@ -453,6 +482,35 @@ class _MetaButton extends StatelessWidget {
               Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// «делим» ↔ «себе» for one line.
+class _ShareToggle extends StatelessWidget {
+  const _ShareToggle({required this.shared, required this.onTap});
+
+  final bool shared;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Tooltip(
+      message: shared ? 'Делится в круге' : 'Только для себя',
+      child: Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: ActionChip(
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          avatar: Icon(shared ? Icons.group_outlined : Icons.person_outline_rounded, size: 16, color: shared ? c.accInk : c.carryInk),
+          label: Text(shared ? 'делим' : 'себе', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: shared ? c.accInk : c.carryInk)),
+          backgroundColor: shared ? c.accSoft : c.carry,
+          side: BorderSide.none,
+          onPressed: onTap,
         ),
       ),
     );
