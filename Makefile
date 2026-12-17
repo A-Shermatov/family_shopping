@@ -27,8 +27,8 @@ ngrok: up      ## public https://<NGROK_DOMAIN> for the phone (API + WebSocket +
 	@test -n "$(NGROK_DOMAIN)" || { echo "Впишите NGROK_DOMAIN в .env (dashboard.ngrok.com → Domains)"; exit 1; }
 	@grep -q "^PUBLIC_APP_URL=https://$(NGROK_DOMAIN)$$" .env || \
 		echo "Совет: PUBLIC_APP_URL=https://$(NGROK_DOMAIN) в .env — тогда ссылки-приглашения будут рабочими (потом make up)"
-	docker compose --profile ngrok up -d ngrok
-	@sleep 3
+	docker compose --profile ngrok up -d --no-deps ngrok
+	@sleep 5
 	@curl -fsS -o /dev/null https://$(NGROK_DOMAIN)/api/health && echo "ngrok работает" || \
 		{ echo "Туннель не отвечает, смотрите: docker compose logs ngrok"; exit 1; }
 	@echo "Сервер для приложения: https://$(NGROK_DOMAIN)"
