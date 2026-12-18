@@ -163,6 +163,30 @@ class RoundCheck extends StatelessWidget {
   }
 }
 
+/// [RoundCheck] with its own tap target (44 × 44), so a list row can open
+/// something else on tap while only the check selects it.
+class SelectCheck extends StatelessWidget {
+  const SelectCheck({super.key, required this.checked, required this.onTap, this.label});
+
+  final bool checked;
+  final VoidCallback? onTap;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      checked: checked,
+      button: true,
+      label: label,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 22,
+        child: SizedBox(width: 40, height: 44, child: Center(child: RoundCheck(checked: checked))),
+      ),
+    );
+  }
+}
+
 class LoadingView extends StatelessWidget {
   const LoadingView({super.key});
 
