@@ -11,6 +11,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../circles/circles_data.dart';
+import '../items/item_details_sheet.dart';
 import '../items/items_data.dart';
 import 'expenses_data.dart';
 
@@ -237,6 +238,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           shared: circle.trackBalances ? _sharedItem(item) : null,
                           onShared: () => setState(() => _lineShared[item.id] = !_sharedItem(item)),
                           onToggle: () => setState(() => _checked[item.id] = !(_checked[item.id] ?? true)),
+                          onOpen: () => showItemDetails(context, circle, item, allowEdit: false),
                           onChanged: () => setState(() {}),
                         ),
                       for (final e in _extras)
@@ -390,6 +392,7 @@ class _LineRow extends StatelessWidget {
     required this.price,
     required this.onToggle,
     required this.onChanged,
+    this.onOpen,
     this.shared,
     this.onShared,
   });
@@ -405,31 +408,37 @@ class _LineRow extends StatelessWidget {
   final VoidCallback onToggle;
   final VoidCallback onChanged;
 
+  /// Tap on the title: the item's details. Only the check ticks the line.
+  final VoidCallback? onOpen;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return InkWell(
-      onTap: onToggle,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            RoundCheck(checked: checked),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: checked ? c.text : c.muted)),
-                  Text(tag, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tagColor)),
-                ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          SelectCheck(checked: checked, onTap: onToggle, label: checked ? 'Не покупал: $title' : 'Купил: $title'),
+          const SizedBox(width: 4),
+          Expanded(
+            child: InkWell(
+              onTap: onOpen,
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: checked ? c.text : c.muted)),
+                    Text(tag, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tagColor)),
+                  ],
+                ),
               ),
             ),
-            if (shared != null && checked) _ShareToggle(shared: shared!, onTap: onShared!),
-            SizedBox(width: 84, child: _PriceField(controller: price, onChanged: onChanged, enabled: checked)),
-          ],
-        ),
+          ),
+          if (shared != null && checked) _ShareToggle(shared: shared!, onTap: onShared!),
+          SizedBox(width: 84, child: _PriceField(controller: price, onChanged: onChanged, enabled: checked)),
+        ],
       ),
     );
   }

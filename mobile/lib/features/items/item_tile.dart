@@ -6,11 +6,15 @@ import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 
 /// One item card as in the mockup: optional check, category tile, title, badges, price.
+///
+/// A tap on the card itself runs [onTap] (usually opens the details); only the
+/// round check runs [onSelect], so selecting never happens by accident.
 class ItemTile extends StatelessWidget {
   const ItemTile({
     super.key,
     required this.item,
     this.selected,
+    this.onSelect,
     this.onTap,
     this.onLongPress,
     this.trailing,
@@ -21,6 +25,7 @@ class ItemTile extends StatelessWidget {
 
   final Item item;
   final bool? selected;
+  final VoidCallback? onSelect;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final Widget? trailing;
@@ -56,7 +61,15 @@ class ItemTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
-              if (selected != null) ...[RoundCheck(checked: isSelected), const SizedBox(width: 11)],
+              if (selected != null) ...[
+                SelectCheck(
+                  key: ValueKey('item-check-${item.id}'),
+                  checked: isSelected,
+                  onTap: onSelect,
+                  label: isSelected ? 'Снять выбор: ${item.title}' : 'Выбрать: ${item.title}',
+                ),
+                const SizedBox(width: 5),
+              ],
               Container(
                 width: 42,
                 height: 42,

@@ -9,6 +9,7 @@ import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../circles/circles_data.dart';
 import 'add_item_sheet.dart';
+import 'item_details_sheet.dart';
 import 'item_tile.dart';
 import 'items_data.dart';
 
@@ -105,6 +106,7 @@ class MyListScreen extends ConsumerWidget {
                           child: ItemTile(
                             item: item,
                             currency: circle.currency,
+                            onTap: () => showItemDetails(context, circle, item),
                             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                               if (item.price != null)
                                 Text('${formatMoney(item.price, compact: true)} ', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
@@ -121,6 +123,7 @@ class MyListScreen extends ConsumerWidget {
                           child: ItemTile(
                             item: item,
                             currency: circle.currency,
+                            onTap: () => showItemDetails(context, circle, item),
                             onLongPress: () => showItemSheet(context, circle, item: item),
                             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                               if (item.price != null)

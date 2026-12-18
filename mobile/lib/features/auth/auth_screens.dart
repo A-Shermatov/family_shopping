@@ -76,12 +76,28 @@ String _phoneForApi(String input) {
   return '+992 $digits';
 }
 
+/// Why a repeated password can't be accepted, or null when it is fine.
+String? passwordRepeatError(String password, String repeat) {
+  if (repeat.isEmpty) return 'Повторите пароль';
+  if (password != repeat) return 'Пароли не совпадают';
+  return null;
+}
+
 class PasswordField extends StatefulWidget {
-  const PasswordField({super.key, required this.controller, this.label = 'Пароль', this.newPassword = false});
+  const PasswordField({
+    super.key,
+    required this.controller,
+    this.label = 'Пароль',
+    this.newPassword = false,
+    this.showHelper = true,
+    this.errorText,
+  });
 
   final TextEditingController controller;
   final String label;
   final bool newPassword;
+  final bool showHelper;
+  final String? errorText;
 
   @override
   State<PasswordField> createState() => _PasswordFieldState();
@@ -98,7 +114,8 @@ class _PasswordFieldState extends State<PasswordField> {
       autofillHints: [widget.newPassword ? AutofillHints.newPassword : AutofillHints.password],
       decoration: InputDecoration(
         labelText: widget.label,
-        helperText: widget.newPassword ? 'Не короче 8 символов' : null,
+        helperText: widget.newPassword && widget.showHelper ? 'Не короче 8 символов' : null,
+        errorText: widget.errorText,
         suffixIcon: IconButton(
           tooltip: _hidden ? 'Показать пароль' : 'Скрыть пароль',
           icon: Icon(_hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
@@ -179,14 +196,28 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _password2 = TextEditingController();
   String? _sentTo;
 
   @override
   void dispose() {
-    for (final c in [_phone, _code, _name, _email, _password]) {
+    for (final c in [_phone, _code, _name, _email, _password, _password2]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  /// Shown under «Повторите пароль» once it can no longer match (not while it is still being typed).
+  String? get _repeatHint {
+    final repeat = _password2.text;
+    if (repeat.isEmpty || (repeat.length < _password.text.length && _password.text.startsWith(repeat))) return null;
+    return passwordRepeatError(_password.text, repeat);
+  }
+
+  /// Both password fields must match before we ask the server.
+  void _checkPasswords() {
+    final error = passwordRepeatError(_password.text, _password2.text);
+    if (error != null) throw ApiError('validation', error);
   }
 
   Future<void> _sendCode() async {
@@ -203,6 +234,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         ),
         const SizedBox(height: 12),
         PasswordField(controller: _password, label: 'Придумайте пароль', newPassword: true),
+        const SizedBox(height: 12),
+        ListenableBuilder(
+          listenable: Listenable.merge([_password, _password2]),
+          builder: (context, _) => PasswordField(
+            key: const ValueKey('password-repeat'),
+            controller: _password2,
+            label: 'Повторите пароль',
+            newPassword: true,
+            showHelper: false,
+            errorText: _repeatHint,
+          ),
+        ),
         const SizedBox(height: 12),
         TextField(
           controller: _email,
@@ -238,12 +281,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           ..._profileFields(),
           BusyButton(
             label: 'Создать аккаунт',
-            onPressed: () => ref.read(authControllerProvider.notifier).register(
+            onPressed: () {
+              _checkPasswords();
+              return ref.read(authControllerProvider.notifier).register(
                   phone: _phoneForApi(_phone.text),
                   name: _name.text.trim(),
                   password: _password.text,
                   email: _email.text.trim(),
-                ),
+                );
+            },
           ),
         ],
       );
@@ -272,13 +318,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         ..._profileFields(),
         BusyButton(
           label: 'Создать аккаунт',
-          onPressed: () => ref.read(authControllerProvider.notifier).register(
+          onPressed: () {
+            _checkPasswords();
+            return ref.read(authControllerProvider.notifier).register(
                 phone: sent,
                 code: _code.text.trim(),
                 name: _name.text.trim(),
                 password: _password.text,
                 email: _email.text.trim(),
-              ),
+              );
+          },
         ),
       ],
     );

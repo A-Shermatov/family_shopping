@@ -13,6 +13,7 @@ import '../circles/circle_switcher.dart';
 import '../circles/circles_data.dart';
 import '../personal/quick_expense_sheet.dart';
 import 'add_item_sheet.dart';
+import 'item_details_sheet.dart';
 import 'item_tile.dart';
 import 'items_data.dart';
 
@@ -164,7 +165,8 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
           item: item,
           currency: circle.currency,
           selected: _selected.contains(item.id),
-          onTap: () => setState(() => _selected.contains(item.id) ? _selected.remove(item.id) : _selected.add(item.id)),
+          onSelect: () => setState(() => _selected.contains(item.id) ? _selected.remove(item.id) : _selected.add(item.id)),
+          onTap: () => showItemDetails(context, circle, item),
           onLongPress: () => _itemActions(circle, item),
         ),
       );
@@ -351,6 +353,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
                         item: item,
                         currency: circle.currency,
                         dimmed: true,
+                        onTap: () => showItemDetails(context, circle, item),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
