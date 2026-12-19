@@ -140,6 +140,8 @@ class Hub:
             reload_circles = c.user_id in users
             if changed or reload_circles:
                 sends.append(self._safe_send(c, {"type": "changed", "circle_ids": changed, "circles": reload_circles}))
+        if sends:
+            log.info("Live updates: circles %s changed, told %s connection(s)", sorted(circles), len(sends))
         await asyncio.gather(*sends)
 
     async def _safe_send(self, conn: Connection, message: dict) -> None:

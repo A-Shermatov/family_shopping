@@ -28,13 +28,16 @@ async def updates(ws: WebSocket) -> None:
     try:
         first = await asyncio.wait_for(ws.receive_json(), timeout=AUTH_TIMEOUT)
         user = await authenticate(str(first.get("token", "")))
-    except (TimeoutError, AppError, ValueError, AttributeError, KeyError, WebSocketDisconnect):
+    except (TimeoutError, AppError, ValueError, AttributeError, KeyError, WebSocketDisconnect) as exc:
+        reason = exc.code if isinstance(exc, AppError) else type(exc).__name__
+        log.info("Live updates: connection refused (%s)", reason)
         with contextlib.suppress(Exception):
             await ws.close(code=4401)
         return
 
     conn = Connection(ws, user.id, await my_circle_ids(user.id))
     hub.add(conn)
+    log.info("Live updates: user %s connected, circles %s (%s online)", user.id, sorted(conn.circle_ids), hub.size)
     try:
         await conn.send({"type": "ready"})
         while True:
@@ -47,3 +50,4 @@ async def updates(ws: WebSocket) -> None:
         pass
     finally:
         hub.remove(conn)
+        log.info("Live updates: user %s disconnected (%s online)", user.id, hub.size)
