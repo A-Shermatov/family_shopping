@@ -13,7 +13,14 @@ import 'ui_screen.dart';
 
 /// What the server publishes for the app's look (GET /ui/bundle).
 class UiBundle {
-  const UiBundle({required this.revision, required this.theme, this.screens = const {}, this.preview = false});
+  const UiBundle({
+    required this.revision,
+    required this.theme,
+    this.screens = const {},
+    this.nav = const {},
+    this.linkDomains = const [],
+    this.preview = false,
+  });
 
   /// 0: nothing published, or no answer from the server yet.
   final int revision;
@@ -21,6 +28,15 @@ class UiBundle {
 
   /// Screens the server lays out; a screen not here keeps the app's built-in layout.
   final Map<String, UiScreen> screens;
+
+  /// Bottom menu by kind of circle (personal / family); a kind not here keeps the built-in menu.
+  final Map<String, List<UiNavTab>> nav;
+
+  /// Domains a banner or button may open (and their subdomains).
+  final List<String> linkDomains;
+
+  bool allowsLink(Uri uri) =>
+      uri.scheme == 'https' && linkDomains.any((d) => uri.host == d || uri.host.endsWith('.$d'));
 
   /// A platform admin's view of the newest draft (Настройки → «Черновик дизайна»).
   final bool preview;
@@ -31,6 +47,10 @@ class UiBundle {
     if (json is! Map) return builtIn;
     final revision = json['revision'];
     final screens = json['screens'];
+    final nav = json['nav'];
+    final domains = json['link_domains'];
+    final personalNav = nav is Map ? UiNavTab.listFromJson(nav['personal'], personal: true) : null;
+    final familyNav = nav is Map ? UiNavTab.listFromJson(nav['family'], personal: false) : null;
     return UiBundle(
       revision: revision is int ? revision : 0,
       theme: ThemeTokens.fromJson(json['theme']),
@@ -39,6 +59,11 @@ class UiBundle {
           for (final e in screens.entries)
             if (e.key is String && UiScreen.fromJson(e.value) != null) e.key as String: UiScreen.fromJson(e.value)!,
       },
+      nav: {
+        if (personalNav != null) 'personal': personalNav,
+        if (familyNav != null) 'family': familyNav,
+      },
+      linkDomains: domains is List ? domains.whereType<String>().toList() : const [],
       preview: preview,
     );
   }

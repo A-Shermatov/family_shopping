@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../../core/offline.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/ui_remote/ui_blocks.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../auth/auth_controller.dart';
@@ -270,6 +271,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
                 ],
               ),
               const SizedBox(height: 14),
+              const UiSlot('shared_list_top', bottom: 14), // banners from the admin panel, if any
               _Hero(count: open.length, sum: sum, urgent: urgent, currency: circle.currency, taken: taken),
               const SizedBox(height: 14),
               SizedBox(

@@ -2,7 +2,9 @@ import 'package:family_shopping/core/models.dart';
 import 'package:family_shopping/core/providers.dart';
 import 'package:family_shopping/core/theme/app_theme.dart';
 import 'package:family_shopping/core/ui_remote/ui_bundle.dart';
+import 'package:family_shopping/core/ui_remote/ui_blocks.dart';
 import 'package:family_shopping/core/ui_remote/ui_screen.dart';
+import 'package:family_shopping/features/auth/auth_controller.dart';
 import 'package:family_shopping/features/circles/circles_data.dart';
 import 'package:family_shopping/features/items/items_data.dart';
 import 'package:family_shopping/features/personal/personal_data.dart';
@@ -25,6 +27,15 @@ class _FixedBundle extends UiBundleNotifier {
   Future<void> refresh({bool force = false}) async {}
 }
 
+class _SignedIn extends AuthController {
+  _SignedIn(this.me);
+
+  final Me? me;
+
+  @override
+  Future<Me?> build() async => me;
+}
+
 final _circle = Circle.fromJson({
   'id': 1,
   'name': 'Моё',
@@ -36,14 +47,20 @@ final _circle = Circle.fromJson({
   'members_count': 1,
 });
 
+List<Override> _base(SharedPreferences prefs, UiBundle bundle, {Circle? circle, Me? me}) => [
+      sharedPrefsProvider.overrideWithValue(prefs),
+      uiBundleProvider.overrideWith(() => _FixedBundle(bundle)),
+      circleProvider.overrideWithValue(circle ?? _circle),
+      currentCircleProvider.overrideWithValue(AsyncValue.data(circle ?? _circle)),
+      authControllerProvider.overrideWith(() => _SignedIn(me)),
+    ];
+
 Future<void> _pump(WidgetTester tester, UiBundle bundle) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   await tester.pumpWidget(ProviderScope(
     overrides: [
-      sharedPrefsProvider.overrideWithValue(prefs),
-      uiBundleProvider.overrideWith(() => _FixedBundle(bundle)),
-      circleProvider.overrideWithValue(_circle),
+      ..._base(prefs, bundle),
       spendingProvider.overrideWith((ref, month) async => Spending.fromJson({
             'currency': 'TJS',
             'month': '2026-12',
@@ -82,6 +99,7 @@ UiBundle _withScreen(Map<String, Object?> screen) => UiBundle.fromJson({
 
 void main() {
   setUpAll(() => initializeDateFormatting('ru'));
+  _stage4Tests();
 
   group('parsing', () {
     test('unknown blocks, actions and fab buttons are skipped', () {
@@ -101,7 +119,7 @@ void main() {
       })!;
       expect(s.blocks.map((b) => b.id), ['a', 'c', 'd']);
       expect(s.blocks[0].number('limit', fallback: 30), 5);
-      expect(s.blocks[1].action, isNull);
+      expect(s.blocks[1].action, isA<UiOpenUrl>()); // the domain is checked when tapped
       expect((s.blocks[2].action! as UiNavigate).route, '/reports');
       expect(s.fab.map((f) => f.label), ['Расход', 'Настройки']);
       expect(s.fab[1].primary, isFalse);
@@ -170,5 +188,109 @@ void main() {
     expect(find.text('Новая тема!'), findsNothing);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('ui.dismissed'), ['hello']);
+  });
+}
+
+
+final _family = Circle.fromJson({
+  'id': 2,
+  'name': 'Семья',
+  'kind': 'family',
+  'currency': 'TJS',
+  'role': 'member',
+  'can_view_reports': true,
+  'can_manage_requests': false,
+  'members_count': 3,
+});
+
+Me _me({required DateTime createdAt}) => Me.fromJson({
+      'id': 1,
+      'phone': '+992930000001',
+      'name': 'Азамат',
+      'is_platform_admin': false,
+      'created_at': createdAt.toUtc().toIso8601String(),
+    });
+
+
+void _stage4Tests() {
+  group('stage 4', () {
+    test('show conditions: role, kind of circle, new users', () {
+      final b = UiBlock.fromJson({
+        'id': 'x',
+        'type': 'banner',
+        'props': {'title': 'x'},
+        'show': {'roles': ['owner', 'admin'], 'circle_kinds': ['family'], 'new_users_days': 7},
+      })!;
+      final now = DateTime(2026, 12, 19, 12);
+      final fresh = now.subtract(const Duration(days: 2));
+      expect(b.visibleFor(UiViewer(role: 'owner', circleKind: 'family', signedUpAt: fresh), now), isTrue);
+      expect(b.visibleFor(UiViewer(role: 'member', circleKind: 'family', signedUpAt: fresh), now), isFalse);
+      expect(b.visibleFor(UiViewer(role: 'owner', circleKind: 'personal', signedUpAt: fresh), now), isFalse);
+      expect(b.visibleFor(UiViewer(role: 'owner', circleKind: 'family', signedUpAt: now.subtract(const Duration(days: 30))), now), isFalse);
+      // Can't tell when they signed up: a banner for new users stays hidden.
+      expect(b.visibleFor(const UiViewer(role: 'owner', circleKind: 'family'), now), isFalse);
+    });
+
+    test('menu: the home tab is required, no «Мой список» in «Моё», no repeats', () {
+      final bundle = UiBundle.fromJson({
+        'revision': 1,
+        'theme': <String, Object?>{},
+        'nav': {
+          'personal': [
+            {'tab': 'list', 'label': 'Главная'},
+            {'tab': 'my', 'label': 'Нельзя'},
+            {'tab': 'reports', 'label': 'Итоги', 'icon': 'chart'},
+          ],
+          'family': [
+            {'tab': 'reports', 'label': 'Отчёты'},
+            {'tab': 'circle', 'label': 'Семья'},
+          ],
+        },
+      });
+      expect(bundle.nav['personal']!.map((t) => t.tab), ['list', 'reports']);
+      expect(bundle.nav.containsKey('family'), isFalse); // no home tab: built-in menu
+    });
+
+    test('links open only on allowed domains and over https', () {
+      final bundle = UiBundle.fromJson({
+        'revision': 1,
+        'theme': <String, Object?>{},
+        'link_domains': ['jupiter.tj'],
+      });
+      expect(bundle.allowsLink(Uri.parse('https://jupiter.tj/a')), isTrue);
+      expect(bundle.allowsLink(Uri.parse('https://shop.jupiter.tj/')), isTrue);
+      expect(bundle.allowsLink(Uri.parse('https://notjupiter.tj/')), isFalse);
+      expect(bundle.allowsLink(Uri.parse('http://jupiter.tj/')), isFalse);
+      expect(UiAction.fromJson({'type': 'open_url', 'url': 'http://jupiter.tj'}), isNull);
+    });
+
+    testWidgets('a banner place on another screen shows only the banners meant for this person', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final bundle = UiBundle.fromJson({
+        'revision': 2,
+        'theme': <String, Object?>{},
+        'screens': {
+          'shared_list_top': {
+            'blocks': [
+              {'id': 'all', 'type': 'banner', 'props': {'title': 'Всем'}},
+              {'id': 'owners', 'type': 'banner', 'props': {'title': 'Только владельцам'}, 'show': {'roles': ['owner']}},
+              {'id': 'new', 'type': 'text', 'props': {'text': 'Вы у нас недавно'}, 'show': {'new_users_days': 7}},
+            ],
+          },
+        },
+      });
+      await tester.pumpWidget(ProviderScope(
+        overrides: _base(prefs, bundle, circle: _family, me: _me(createdAt: DateTime.now().subtract(const Duration(days: 1)))),
+        child: MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: const Scaffold(body: Column(children: [UiSlot('shared_list_top'), UiSlot('reports_top')])),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Всем'), findsOneWidget);
+      expect(find.text('Только владельцам'), findsNothing); // a member here
+      expect(find.text('Вы у нас недавно'), findsOneWidget);
+    });
   });
 }

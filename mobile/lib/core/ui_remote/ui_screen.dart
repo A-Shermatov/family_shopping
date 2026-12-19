@@ -38,6 +38,11 @@ const _icons = <String, IconData>{
   'add': Icons.add_rounded,
   'list': Icons.format_list_bulleted_rounded,
   'settings': Icons.settings_outlined,
+  'home': Icons.home_outlined,
+  'group': Icons.group_outlined,
+  'bag': Icons.shopping_bag_outlined,
+  'more': Icons.more_horiz_rounded,
+  'link': Icons.open_in_new_rounded,
 };
 
 IconData? uiIcon(String? name) => _icons[name];
@@ -55,6 +60,9 @@ sealed class UiAction {
       case 'sheet':
         final name = json['name'];
         return name is String && uiSheets.contains(name) ? UiSheet(name) : null;
+      case 'open_url':
+        final uri = Uri.tryParse(json['url'] is String ? json['url'] as String : '');
+        return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty ? UiOpenUrl(uri) : null;
     }
     return null;
   }
@@ -70,6 +78,24 @@ class UiSheet extends UiAction {
   final String name;
 }
 
+/// An https page; the app also checks its domain against the bundle's `link_domains`.
+class UiOpenUrl extends UiAction {
+  const UiOpenUrl(this.uri);
+  final Uri uri;
+}
+
+/// Who a block is for, so the app knows whether to show it.
+class UiViewer {
+  const UiViewer({this.role, this.circleKind, this.signedUpAt});
+
+  /// owner / admin / member in the current circle.
+  final String? role;
+
+  /// personal («Моё») or family.
+  final String? circleKind;
+  final DateTime? signedUpAt;
+}
+
 DateTime? _date(Object? v) {
   if (v is! String) return null;
   final d = DateTime.tryParse(v);
@@ -77,7 +103,17 @@ DateTime? _date(Object? v) {
 }
 
 class UiBlock {
-  const UiBlock({required this.id, required this.type, this.props = const {}, this.action, this.from, this.to});
+  const UiBlock({
+    required this.id,
+    required this.type,
+    this.props = const {},
+    this.action,
+    this.from,
+    this.to,
+    this.roles,
+    this.circleKinds,
+    this.newUsersDays,
+  });
 
   final String id;
   final String type;
@@ -86,6 +122,10 @@ class UiBlock {
 
   /// Shown only between these days (the phone's own date), both included.
   final DateTime? from, to;
+
+  /// Shown only to these roles / in these kinds of circle / to people who signed up lately.
+  final Set<String>? roles, circleKinds;
+  final int? newUsersDays;
 
   static UiBlock? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -101,13 +141,32 @@ class UiBlock {
       action: UiAction.fromJson(json['action']),
       from: show is Map ? _date(show['from']) : null,
       to: show is Map ? _date(show['to']) : null,
+      roles: show is Map ? _strings(show['roles']) : null,
+      circleKinds: show is Map ? _strings(show['circle_kinds']) : null,
+      newUsersDays: show is Map && show['new_users_days'] is int ? show['new_users_days'] as int : null,
     );
   }
+
+  static Set<String>? _strings(Object? v) => v is List ? v.whereType<String>().toSet() : null;
 
   bool visibleOn(DateTime now) {
     final day = DateTime(now.year, now.month, now.day);
     if (from != null && day.isBefore(from!)) return false;
     if (to != null && day.isAfter(to!)) return false;
+    return true;
+  }
+
+  /// Within its dates and meant for this person. When the app can't tell (no role yet,
+  /// unknown sign-up date), a block with that condition stays hidden.
+  bool visibleFor(UiViewer viewer, DateTime now) {
+    if (!visibleOn(now)) return false;
+    if (roles != null && !roles!.contains(viewer.role)) return false;
+    if (circleKinds != null && !circleKinds!.contains(viewer.circleKind)) return false;
+    final days = newUsersDays;
+    if (days != null) {
+      final since = viewer.signedUpAt;
+      if (since == null || now.difference(since).inDays >= days) return false;
+    }
     return true;
   }
 
@@ -176,4 +235,37 @@ class UiScreen {
       UiFab(label: 'Расход', icon: 'add', action: UiSheet('quick_expense')),
     ],
   );
+}
+
+/// One tab of the bottom menu as the server sets it.
+class UiNavTab {
+  const UiNavTab({required this.tab, required this.label, this.icon});
+
+  /// list / my / reports / circle.
+  final String tab;
+  final String label;
+  final String? icon;
+
+  static const tabs = {'list', 'my', 'reports', 'circle'};
+
+  static UiNavTab? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final tab = json['tab'];
+    final label = json['label'];
+    if (tab is! String || !tabs.contains(tab) || label is! String || label.trim().isEmpty) return null;
+    final icon = json['icon'];
+    return UiNavTab(tab: tab, label: label, icon: icon is String ? icon : null);
+  }
+
+  /// The menu for one kind of circle, or null to keep the built-in one.
+  static List<UiNavTab>? listFromJson(Object? json, {required bool personal}) {
+    if (json is! List) return null;
+    final seen = <String>{};
+    final result = [
+      for (final t in json.map(UiNavTab.fromJson).nonNulls)
+        if (!(personal && t.tab == 'my') && seen.add(t.tab)) t,
+    ];
+    // The home tab must stay, and one tab is no menu.
+    return result.length >= 2 && seen.contains('list') ? result : null;
+  }
 }

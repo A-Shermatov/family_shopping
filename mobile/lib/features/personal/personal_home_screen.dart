@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/models.dart';
@@ -45,20 +44,16 @@ class PersonalHomeScreen extends ConsumerWidget {
     }
   }
 
-  /// Runs a button or banner action the server set (only whitelisted routes and sheets).
-  void _run(BuildContext context, Circle circle, UiAction action) {
-    switch (action) {
-      case UiSheet(name: 'income'):
-        showIncomeSheet(context, circle: circle);
-      case UiSheet(name: 'quick_expense'):
-        showQuickExpense(context, circle: circle);
-      case UiSheet():
-        break;
-      case UiNavigate(route: '/settings'):
-        context.push('/settings');
-      case UiNavigate(:final route):
-        context.go(route);
-    }
+  /// Runs a button or banner action the server set (only whitelisted routes, sheets and links).
+  void _run(BuildContext context, WidgetRef ref, Circle circle, UiAction action) {
+    runUiAction(context, ref, action, onSheet: (sheet) {
+      switch (sheet.name) {
+        case 'income':
+          showIncomeSheet(context, circle: circle);
+        case 'quick_expense':
+          showQuickExpense(context, circle: circle);
+      }
+    });
   }
 
   @override
@@ -67,7 +62,7 @@ class PersonalHomeScreen extends ConsumerWidget {
     // The layout comes from the server (admin panel → «Дизайн»), or is the built-in one.
     final screen = uiScreen(ref, 'personal_home', UiScreen.personalHome);
     final blocks = visibleBlocks(ref, screen);
-    void run(UiAction a) => _run(context, circle, a);
+    void run(UiAction a) => _run(context, ref, circle, a);
 
     return Scaffold(
       floatingActionButton: screen.fab.isEmpty

@@ -145,14 +145,23 @@ export interface ThemeDoc {
   colors: { light: Record<string, string>; dark: Record<string, string> };
 }
 
-export type UiAction = { type: 'navigate'; route: string } | { type: 'sheet'; name: string };
+export type UiAction =
+  | { type: 'navigate'; route: string }
+  | { type: 'sheet'; name: string }
+  | { type: 'open_url'; url: string };
 
 export interface UiBlock {
   id: string;
   type: string;
   props?: Record<string, unknown>;
   action?: UiAction | null;
-  show?: { from?: string | null; to?: string | null } | null;
+  show?: {
+    from?: string | null;
+    to?: string | null;
+    roles?: string[] | null;
+    circle_kinds?: string[] | null;
+    new_users_days?: number | null;
+  } | null;
 }
 
 export interface UiFab {
@@ -167,9 +176,22 @@ export interface UiScreen {
   fab: UiFab[];
 }
 
+export interface UiNavTab {
+  tab: string;
+  label: string;
+  icon?: string | null;
+}
+
+export interface UiNav {
+  personal?: UiNavTab[] | null;
+  family?: UiNavTab[] | null;
+}
+
 export interface UiBody {
   theme: ThemeDoc;
   screens?: Record<string, UiScreen>;
+  nav?: UiNav | null;
+  link_domains?: string[];
 }
 
 export interface UiVersion {
@@ -198,5 +220,6 @@ export interface UiMeta {
   tones: string[];
   icons: string[];
   screen_defaults: Record<string, UiScreen>;
+  nav_defaults: { personal: UiNavTab[]; family: UiNavTab[] };
   json_schema: unknown;
 }

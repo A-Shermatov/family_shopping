@@ -8,15 +8,19 @@ the app keeps its built-in value for the rest.
 
 from datetime import date
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.schemas import UtcDateTime
 
-# Bumped when the app learns a new kind of setting. 1: theme. 2: screens from blocks.
-SCHEMA_VERSION = 2
+# Bumped when the app learns a new kind of setting.
+# 1: theme. 2: «Обзор» from blocks. 3: bottom menu, banners on other screens, links, show conditions.
+SCHEMA_VERSION = 3
 # The first app schema that understands screens (older apps get the theme only).
 SCREENS_SINCE = 2
+# The first app schema that understands what stage 4 added (older apps get a trimmed bundle).
+NAV_SINCE = 3
 
 ColorToken = Literal[
     "bg",
@@ -86,8 +90,25 @@ Route = Literal["/list", "/my", "/reports", "/circle", "/settings"]
 SheetName = Literal["income", "quick_expense"]
 Tone = Literal["accent", "warn", "carry", "danger", "neutral"]
 IconName = Literal[
-    "info", "gift", "star", "chart", "wallet", "savings", "celebration", "warning", "income", "add", "list", "settings"
+    "info",
+    "gift",
+    "star",
+    "chart",
+    "wallet",
+    "savings",
+    "celebration",
+    "warning",
+    "income",
+    "add",
+    "list",
+    "settings",
+    "home",
+    "group",
+    "bag",
+    "more",
+    "link",
 ]
+Domain = Annotated[str, Field(max_length=253, pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")]
 BlockId = Annotated[str, Field(pattern=r"^[a-z0-9_-]{1,32}$")]
 ShortText = Annotated[str, Field(min_length=1, max_length=120)]
 LongText = Annotated[str, Field(min_length=1, max_length=300)]
@@ -103,7 +124,18 @@ class SheetAction(_Strict):
     name: SheetName
 
 
-Action = Annotated[NavigateAction | SheetAction, Field(discriminator="type")]
+class OpenUrlAction(_Strict):
+    """Opens an https page in the browser. Its domain must be in ``link_domains`` of the version."""
+
+    type: Literal["open_url"]
+    url: Annotated[str, Field(pattern=r"^https://[^\s]+$", max_length=500)]
+
+    @property
+    def host(self) -> str:
+        return urlsplit(self.url).hostname or ""
+
+
+Action = Annotated[NavigateAction | SheetAction | OpenUrlAction, Field(discriminator="type")]
 
 
 class ShowWindow(_Strict):
@@ -111,8 +143,17 @@ class ShowWindow(_Strict):
 
     from_: date | None = Field(default=None, alias="from")
     to: date | None = None
+    # Who sees it (all of them by default). Roles are the person's role in the current circle.
+    roles: list[Literal["owner", "admin", "member"]] | None = None
+    circle_kinds: list[Literal["personal", "family"]] | None = None
+    # Only people who signed up at most this many days ago.
+    new_users_days: Annotated[int, Field(ge=1, le=365)] | None = None
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @property
+    def uses_conditions(self) -> bool:
+        return self.roles is not None or self.circle_kinds is not None or self.new_users_days is not None
 
     @model_validator(mode="after")
     def _order(self) -> Self:
@@ -235,16 +276,83 @@ class Screen(_Strict):
         return self
 
 
-ScreenKey = Literal["personal_home"]
+ScreenKey = Literal["personal_home", "shared_list_top", "reports_top"]
+
+
+# Screens: «Обзор» in «Моё», and banner places at the top of «Список» (circles) and «Отчёты».
+SLOT_SCREENS = ("shared_list_top", "reports_top")
+SLOT_BLOCKS = {"banner", "text", "spacer"}
+
+# --- bottom menu ------------------------------------------------------------------
+
+TabKey = Literal["list", "my", "reports", "circle"]
+
+
+class NavTab(_Strict):
+    tab: TabKey
+    label: Annotated[str, Field(min_length=1, max_length=16)]
+    icon: IconName | None = None
+
+
+class Nav(_Strict):
+    """Bottom menu per kind of circle. A kind not set keeps the built-in menu."""
+
+    personal: Annotated[list[NavTab], Field(min_length=2, max_length=3)] | None = None
+    family: Annotated[list[NavTab], Field(min_length=2, max_length=4)] | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        for kind, tabs in (("personal", self.personal), ("family", self.family)):
+            if tabs is None:
+                continue
+            keys = [t.tab for t in tabs]
+            if len(set(keys)) != len(keys):
+                raise ValueError(f"{kind}: вкладка повторяется")
+            if "list" not in keys:
+                raise ValueError(f"{kind}: главная вкладка («list») обязательна")
+            if kind == "personal" and "my" in keys:
+                raise ValueError("personal: в «Моё» нет вкладки «Мой список»")
+        return self
+
+
+def _actions(body: "UiBody") -> list[Action]:
+    found: list[Action] = []
+    for screen in body.screens.values():
+        found += [b.action for b in screen.blocks if getattr(b, "action", None) is not None]
+        found += [f.action for f in screen.fab]
+    return found
 
 
 class UiBody(_Strict):
-    """Everything one UI version sets: the theme and, optionally, screens.
+    """Everything one UI version sets: the theme and, optionally, screens and the bottom menu.
 
-    A screen that is not set keeps the app's built-in layout."""
+    A screen or menu that is not set keeps the app's built-in layout."""
 
     theme: ThemeDoc = Field(default_factory=ThemeDoc)
     screens: dict[ScreenKey, Screen] = Field(default_factory=dict)
+    nav: Nav | None = None
+    # Domains a banner or button may open (and their subdomains). Nothing else can be linked.
+    link_domains: Annotated[list[Domain], Field(max_length=10)] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        for key in SLOT_SCREENS:
+            screen = self.screens.get(key)  # type: ignore[call-overload]
+            if screen is None:
+                continue
+            if screen.fab:
+                raise ValueError(f"{key}: здесь нет плавающих кнопок")
+            bad = sorted({b.type for b in screen.blocks} - SLOT_BLOCKS)
+            if bad:
+                raise ValueError(f"{key}: здесь можно только баннер, текст и отступ, а не {', '.join(bad)}")
+            if any(isinstance(getattr(b, "action", None), SheetAction) for b in screen.blocks):
+                raise ValueError(f"{key}: шторки «Приход» и «Расход» открываются только с «Обзора» в «Моё»")
+        for action in _actions(self):
+            if isinstance(action, OpenUrlAction):
+                host = action.host
+                if not any(host == d or host.endswith("." + d) for d in self.link_domains):
+                    raise ValueError(f"Домен {host} не в списке разрешённых ссылок")
+        return self
 
 
 class UiBundle(BaseModel):
@@ -254,6 +362,8 @@ class UiBundle(BaseModel):
     schema_version: int = Field(serialization_alias="schema")
     theme: ThemeDoc
     screens: dict[str, Screen] | None = None
+    nav: Nav | None = None
+    link_domains: list[str] | None = None
 
 
 # The «Обзор» screen of «Моё» as the app draws it today: what a new draft starts from.
@@ -305,6 +415,7 @@ class UiMeta(BaseModel):
     tones: list[str]
     icons: list[str]
     screen_defaults: dict[str, dict]
+    nav_defaults: dict[str, list[dict]]
     json_schema: dict
 
 
@@ -360,4 +471,19 @@ DEFAULT_COLORS: dict[str, dict[str, str]] = {
         "scrim": "#00000099",
         "shadow": "#00000073",
     },
+}
+
+# The bottom menu as the app draws it without the server.
+DEFAULT_NAV = {
+    "personal": [
+        {"tab": "list", "label": "Обзор", "icon": "home"},
+        {"tab": "reports", "label": "Отчёты", "icon": "chart"},
+        {"tab": "circle", "label": "Ещё", "icon": "more"},
+    ],
+    "family": [
+        {"tab": "list", "label": "Список", "icon": "list"},
+        {"tab": "my", "label": "Мой список", "icon": "bag"},
+        {"tab": "reports", "label": "Отчёты", "icon": "chart"},
+        {"tab": "circle", "label": "Круг", "icon": "group"},
+    ],
 }

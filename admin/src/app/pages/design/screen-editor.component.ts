@@ -35,7 +35,7 @@ const TONE_LABELS: Record<string, string> = {
   neutral: 'Как карточка',
 };
 
-const ICON_LABELS: Record<string, string> = {
+export const ICON_LABELS: Record<string, string> = {
   info: 'ℹ Инфо',
   gift: '🎁 Подарок',
   star: '★ Звезда',
@@ -48,20 +48,38 @@ const ICON_LABELS: Record<string, string> = {
   add: '+ Плюс',
   list: '☰ Список',
   settings: '⚙ Настройки',
+  home: '⌂ Дом',
+  group: '👥 Люди',
+  bag: '🛍 Сумка',
+  more: '⋯ Ещё',
+  link: '↗ Ссылка',
 };
 
 /** "navigate:/reports" ↔ {type: 'navigate', route: '/reports'} for one <select>. */
 function actionKey(a: UiAction | null | undefined): string {
   if (!a) return '';
+  if (a.type === 'open_url') return 'open_url';
   return a.type === 'navigate' ? `navigate:${a.route}` : `sheet:${a.name}`;
 }
 
 function actionFrom(key: string): UiAction | null {
+  if (key === 'open_url') return { type: 'open_url', url: 'https://' };
   const [type, value] = key.split(':');
   if (type === 'navigate') return { type, route: value };
   if (type === 'sheet') return { type, name: value };
   return null;
 }
+
+const ROLE_LABELS: [string, string][] = [
+  ['owner', 'владельцам'],
+  ['admin', 'админам круга'],
+  ['member', 'участникам'],
+];
+
+const KIND_LABELS: [string, string][] = [
+  ['personal', 'в «Моё»'],
+  ['family', 'в общих кругах'],
+];
 
 /** The «Обзор» screen of «Моё» as a list of blocks, with a rough preview. */
 @Component({
@@ -70,8 +88,8 @@ function actionFrom(key: string): UiAction | null {
   template: `
     <div class="row">
       <div class="card wide">
-        <h2>Блоки экрана «Обзор» в «Моё»</h2>
-        <p class="muted small">Сверху вниз, как в приложении. Данные внутри блоков приложение берёт само.</p>
+        <h2>{{ title() }}</h2>
+        <p class="muted small">{{ hint() }}</p>
 
         <ol class="blocks">
           @for (b of screen().blocks; track $index; let i = $index; let last = $last) {
@@ -130,13 +148,19 @@ function actionFrom(key: string): UiAction | null {
                     </label>
                     <label class="field">
                       По нажатию
-                      <select class="input" [ngModel]="actionKey(b.action)" (ngModelChange)="b.action = actionFrom($event)" [name]="'ac' + i">
+                      <select class="input" [ngModel]="actionKey(b.action)" (ngModelChange)="setBlockAction(b, $event)" [name]="'ac' + i">
                         <option value="">Ничего</option>
                         @for (k of actionKeys(); track k) {
                           <option [value]="k">{{ actionLabel(k) }}</option>
                         }
                       </select>
                     </label>
+                    @if (b.action?.type === 'open_url') {
+                      <label class="field wide-field">
+                        Ссылка (https, домен из списка разрешённых)
+                        <input class="input" type="url" maxlength="500" [ngModel]="urlOf(b)" (ngModelChange)="setUrl(b, $event)" [name]="'url' + i" />
+                      </label>
+                    }
                     <label class="field">
                       Подпись кнопки
                       <input class="input" maxlength="120" placeholder="Без неё нажимается весь баннер" [ngModel]="prop(b, 'button', '')" (ngModelChange)="setProp(b, 'button', $event || null)" [name]="'bb' + i" />
@@ -165,6 +189,22 @@ function actionFrom(key: string): UiAction | null {
                   }
                 }
 
+                <div class="field wide-field">
+                  Кому показывать
+                  <div class="conds">
+                    @for (r of roleLabels; track r[0]) {
+                      <label class="check"><input type="checkbox" [ngModel]="hasCond(b, 'roles', r[0])" (ngModelChange)="toggleCond(b, 'roles', r[0], $event)" [name]="'r' + r[0] + i" /> {{ r[1] }}</label>
+                    }
+                    @for (k of kindLabels; track k[0]) {
+                      <label class="check"><input type="checkbox" [ngModel]="hasCond(b, 'circle_kinds', k[0])" (ngModelChange)="toggleCond(b, 'circle_kinds', k[0], $event)" [name]="'k' + k[0] + i" /> {{ k[1] }}</label>
+                    }
+                  </div>
+                  <small class="muted">Ничего не отмечено — всем.</small>
+                </div>
+                <label class="field">
+                  Только новым, дней после регистрации
+                  <input class="input" type="number" min="1" max="365" placeholder="всем" [ngModel]="b.show?.new_users_days ?? ''" (ngModelChange)="setNewUsers(b, $event)" [name]="'nu' + i" />
+                </label>
                 <label class="field">
                   Показывать с
                   <input class="input" type="date" [ngModel]="b.show?.from ?? ''" (ngModelChange)="setShow(b, 'from', $event)" [name]="'from' + i" />
@@ -180,13 +220,14 @@ function actionFrom(key: string): UiAction | null {
 
         <div class="add">
           <select class="input" [(ngModel)]="newType" name="newType">
-            @for (t of meta().block_types; track t) {
+            @for (t of types(); track t) {
               <option [value]="t">{{ blockLabel(t) }}</option>
             }
           </select>
           <button type="button" class="btn" [disabled]="screen().blocks.length >= 30" (click)="add()">Добавить блок</button>
         </div>
 
+        @if (withFab()) {
         <h3>Плавающие кнопки внизу</h3>
         <p class="muted small">До трёх. Основная кнопка залита акцентным цветом.</p>
         @for (f of screen().fab; track $index; let i = $index) {
@@ -223,6 +264,7 @@ function actionFrom(key: string): UiAction | null {
           </div>
         }
         <button type="button" class="btn" [disabled]="screen().fab.length >= 3" (click)="addFab()">Добавить кнопку</button>
+        }
       </div>
 
       <div class="narrow">
@@ -319,6 +361,7 @@ function actionFrom(key: string): UiAction | null {
     .wide-field { grid-column: 1 / -1; }
     .check { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 13.5px; }
     .check input { width: 18px; height: 18px; accent-color: var(--acc); }
+    .conds { display: flex; flex-wrap: wrap; gap: 6px 16px; }
     .add { display: flex; gap: 10px; flex-wrap: wrap; }
     .add select { flex: 1 1 240px; }
     .fab { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; align-items: end; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; }
@@ -352,6 +395,16 @@ export class ScreenEditorComponent {
   readonly radius = input.required<ThemeRadius>();
   /** CSS colour of a theme token in the current preview mode. */
   readonly color = input.required<(token: string) => string>();
+  readonly title = input('Блоки экрана');
+  readonly hint = input('Сверху вниз, как в приложении. Данные внутри блоков приложение берёт само.');
+  /** Block types this screen may hold (null: any). */
+  readonly allowedTypes = input<string[] | null>(null);
+  readonly withFab = input(true);
+  /** «Приход» / «Расход» sheets open only from «Обзор» in «Моё». */
+  readonly allowSheets = input(true);
+
+  readonly roleLabels = ROLE_LABELS;
+  readonly kindLabels = KIND_LABELS;
 
   newType = 'banner';
   readonly actionKey = actionKey;
@@ -386,12 +439,19 @@ export class ScreenEditorComponent {
     return ICON_LABELS[t] ?? t;
   }
 
+  types(): string[] {
+    const allowed = this.allowedTypes();
+    return allowed ? this.meta().block_types.filter((t) => allowed.includes(t)) : this.meta().block_types;
+  }
+
   actionKeys(): string[] {
     const m = this.meta();
-    return [...m.sheets.map((s) => `sheet:${s}`), ...m.routes.map((r) => `navigate:${r}`)];
+    const sheets = this.allowSheets() ? m.sheets.map((s) => `sheet:${s}`) : [];
+    return [...sheets, ...m.routes.map((r) => `navigate:${r}`), 'open_url'];
   }
 
   actionLabel(key: string): string {
+    if (key === 'open_url') return 'Ссылка на сайт';
     const [type, value] = key.split(':');
     return (type === 'sheet' ? SHEET_LABELS[value] : ROUTE_LABELS[value]) ?? value;
   }
@@ -410,9 +470,8 @@ export class ScreenEditorComponent {
 
   setShow(b: UiBlock, key: 'from' | 'to', value: string): void {
     const show = { ...(b.show ?? {}) };
-    if (value) show[key] = value;
-    else delete show[key];
-    b.show = show.from || show.to ? show : null;
+    show[key] = value || null;
+    this.cleanShow(b, show);
   }
 
   inDates(b: UiBlock): boolean {
@@ -437,6 +496,7 @@ export class ScreenEditorComponent {
   }
 
   add(): void {
+    if (!this.types().includes(this.newType)) this.newType = this.types()[0];
     const blocks = this.screen().blocks;
     let n = 1;
     while (blocks.some((b) => b.id === `${this.newType.replace('_', '-')}-${n}`)) n++;
@@ -447,8 +507,49 @@ export class ScreenEditorComponent {
   }
 
   setFabAction(f: UiFab, key: string): void {
+    if (key === actionKey(f.action)) return;
     const a = actionFrom(key);
     if (a) f.action = a;
+  }
+
+  setBlockAction(b: UiBlock, key: string): void {
+    if (key === actionKey(b.action)) return; // keep the typed link
+    b.action = actionFrom(key);
+  }
+
+  urlOf(b: UiBlock): string {
+    return b.action?.type === 'open_url' ? b.action.url : '';
+  }
+
+  setUrl(b: UiBlock, url: string): void {
+    b.action = { type: 'open_url', url: url.trim() };
+  }
+
+  hasCond(b: UiBlock, key: 'roles' | 'circle_kinds', value: string): boolean {
+    return b.show?.[key]?.includes(value) ?? false;
+  }
+
+  toggleCond(b: UiBlock, key: 'roles' | 'circle_kinds', value: string, on: boolean): void {
+    const show = { ...(b.show ?? {}) };
+    const list = new Set(show[key] ?? []);
+    if (on) list.add(value);
+    else list.delete(value);
+    show[key] = list.size ? [...list] : null;
+    this.cleanShow(b, show);
+  }
+
+  setNewUsers(b: UiBlock, value: unknown): void {
+    const show = { ...(b.show ?? {}) };
+    const n = Math.round(Number(value));
+    show.new_users_days = value === '' || value === null || !n ? null : Math.max(1, Math.min(365, n));
+    this.cleanShow(b, show);
+  }
+
+  private cleanShow(b: UiBlock, show: NonNullable<UiBlock['show']>): void {
+    for (const k of Object.keys(show) as (keyof typeof show)[]) {
+      if (show[k] === null || show[k] === undefined || show[k] === '') delete show[k];
+    }
+    b.show = Object.keys(show).length ? show : null;
   }
 
   addFab(): void {

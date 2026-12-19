@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/ui_remote/ui_blocks.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../circles/circles_data.dart';
@@ -90,6 +91,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 ],
               ),
               const SizedBox(height: 10),
+              const UiSlot('reports_top'), // banners from the admin panel, if any
               Container(
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(color: c.sunk, borderRadius: BorderRadius.circular(16)),

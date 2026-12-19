@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/models.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/ui_remote/ui_blocks.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../circles/circles_data.dart';
@@ -60,6 +61,7 @@ class _MyReportScreenState extends ConsumerState<MyReportScreen> {
         return ListView(
           padding: EdgeInsets.fromLTRB(16, 8, 16, widget.pushed ? 32 : 120),
           children: [
+            const UiSlot('reports_top'), // banners from the admin panel, if any
             SegmentedButton<bool>(
               segments: const [
                 ButtonSegment(value: false, label: Text('Только личное')),

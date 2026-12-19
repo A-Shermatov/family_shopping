@@ -34,6 +34,7 @@ class Me {
     required this.isPlatformAdmin,
     this.email,
     this.avatarUrl,
+    this.createdAt,
   });
 
   final int id;
@@ -44,6 +45,9 @@ class Me {
   final String theme;
   final bool isPlatformAdmin;
 
+  /// When the account was made (for banners meant for new users).
+  final DateTime? createdAt;
+
   factory Me.fromJson(Json j) => Me(
         id: j['id'] as int,
         phone: j['phone'] as String,
@@ -52,6 +56,7 @@ class Me {
         avatarUrl: j['avatar_url'] as String?,
         theme: j['theme'] as String? ?? 'system',
         isPlatformAdmin: j['is_platform_admin'] as bool? ?? false,
+        createdAt: parseDate(j['created_at']),
       );
 }
 
