@@ -20,6 +20,15 @@ async def published(conn: aiomysql.Connection) -> dict[str, Any] | None:
     return _decode(await fetch_one(conn, f"SELECT {_COLUMNS} FROM ui_versions WHERE status = 'published' LIMIT 1"))
 
 
+async def newest_draft(conn: aiomysql.Connection) -> dict[str, Any] | None:
+    return _decode(
+        await fetch_one(
+            conn,
+            f"SELECT {_COLUMNS} FROM ui_versions WHERE status = 'draft' ORDER BY updated_at DESC, id DESC LIMIT 1",
+        )
+    )
+
+
 async def get(conn: aiomysql.Connection, version_id: int, *, for_update: bool = False) -> dict[str, Any] | None:
     lock = " FOR UPDATE" if for_update else ""
     return _decode(await fetch_one(conn, f"SELECT {_COLUMNS} FROM ui_versions WHERE id = %s{lock}", (version_id,)))

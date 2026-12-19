@@ -19,10 +19,11 @@ class CardBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(color: color ?? context.colors.card, borderRadius: BorderRadius.circular(radius ?? context.shape.card)),
-      child: child,
+    // Material, not a coloured Container: a ListTile inside paints its ink on the nearest Material.
+    return Material(
+      color: color ?? context.colors.card,
+      borderRadius: BorderRadius.circular(radius ?? context.shape.card),
+      child: Padding(padding: padding, child: child),
     );
   }
 }

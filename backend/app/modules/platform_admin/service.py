@@ -283,6 +283,10 @@ def ui_meta() -> UiMeta:
     return ui_service.meta()
 
 
+async def ui_preview_bundle() -> dict[str, Any]:
+    return await ui_service.preview_bundle()
+
+
 async def ui_versions() -> list[UiVersionOut]:
     async with db.connection() as conn:
         return await ui_service.list_versions(conn)

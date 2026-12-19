@@ -20,7 +20,8 @@ async def test_bundle_without_versions_is_defaults_and_open_without_sign_in(clie
     assert r.status_code == 200
     data = r.json()
     assert data["revision"] == 0
-    assert data["schema"] == 1
+    assert data["schema"] == 2
+    assert "screens" not in data  # an app without X-UI-Schema gets the theme only
     assert data["theme"]["font"] == "manrope"
     assert data["theme"]["colors"] == {"light": {}, "dark": {}}
     assert data["theme"]["radius"] == {"card": 20, "field": 14, "button": 18, "sheet": 30}
@@ -108,7 +109,7 @@ async def test_bad_values_are_refused(make_user):
         {"theme": {"colors": {"light": {"notAToken": "#FFFFFF"}}}},
         {"theme": {"font": "comic_sans"}},
         {"theme": {"radius": {"card": 100}}},
-        {"theme": {}, "screens": {}},
+        {"theme": {}, "unknown": {}},
     ]
     for body in bad:
         r = await admin.post("/platform-admin/ui/versions", json={"body": body})
@@ -154,3 +155,123 @@ async def test_meta_lists_defaults_and_choices(make_user):
     assert meta["defaults"]["light"]["acc"] == "#0F8A5F"
     assert set(meta["defaults"]["dark"]) == set(meta["color_tokens"])
     assert meta["json_schema"]["title"] == "UiBody"
+
+
+HOME = {
+    "blocks": [
+        {"id": "header", "type": "circle_header"},
+        {
+            "id": "ny",
+            "type": "banner",
+            "props": {"title": "С Новым годом!", "text": "Подведите итоги года", "tone": "carry", "icon": "gift"},
+            "action": {"type": "navigate", "route": "/reports"},
+            "show": {"from": "2026-12-25", "to": "2027-01-10"},
+        },
+        {"id": "month", "type": "month_spending", "props": {"show_budget": False}},
+        {"id": "feed", "type": "feed", "props": {"limit": 10}},
+    ],
+    "fab": [{"label": "Расход", "icon": "add", "action": {"type": "sheet", "name": "quick_expense"}}],
+}
+
+
+async def test_screens_go_only_to_apps_that_understand_them(make_user, client):
+    admin = await _admin(make_user)
+    r = await admin.post(
+        "/platform-admin/ui/versions", json={"body": {"theme": THEME, "screens": {"personal_home": HOME}}}
+    )
+    assert r.status_code == 201, r.text
+    await admin.post(f"/platform-admin/ui/versions/{r.json()['id']}/publish")
+
+    old = (await client.get("/ui/bundle")).json()
+    assert "screens" not in old
+    assert old["theme"]["font"] == "inter"
+
+    r = await client.get("/ui/bundle", headers={"X-UI-Schema": "2"})
+    new = r.json()
+    screen = new["screens"]["personal_home"]
+    assert [b["type"] for b in screen["blocks"]] == ["circle_header", "banner", "month_spending", "feed"]
+    banner = screen["blocks"][1]
+    assert banner["show"] == {"from": "2026-12-25", "to": "2027-01-10"}
+    assert banner["action"] == {"type": "navigate", "route": "/reports"}
+    assert banner["props"]["dismissible"] is True  # default filled in
+    assert screen["blocks"][2]["props"] == {"show_budget": False, "show_chips": True}
+    assert screen["fab"][0]["style"] == "primary"
+    # Old and new apps have different bodies, so different ETags.
+    assert r.headers["etag"] != (await client.get("/ui/bundle")).headers["etag"]
+
+
+async def test_bad_screens_are_refused(make_user):
+    admin = await _admin(make_user)
+
+    def with_blocks(*blocks, fab=()):
+        return {"body": {"screens": {"personal_home": {"blocks": list(blocks), "fab": list(fab)}}}}
+
+    bad = [
+        with_blocks({"id": "a", "type": "carousel"}),
+        with_blocks({"id": "a", "type": "feed"}, {"id": "a", "type": "text", "props": {"text": "x"}}),
+        with_blocks({"id": "Bad Id", "type": "feed"}),
+        with_blocks(
+            {"id": "b", "type": "banner", "props": {"title": "x"}, "action": {"type": "navigate", "route": "/admin"}}
+        ),
+        with_blocks(
+            {"id": "b", "type": "banner", "props": {"title": "x"}, "action": {"type": "open_url", "url": "https://x"}}
+        ),
+        with_blocks({"id": "b", "type": "banner", "props": {"title": ""}}),
+        with_blocks({"id": "f", "type": "feed", "props": {"limit": 500}}),
+        with_blocks({"id": "f", "type": "feed", "show": {"from": "2027-01-10", "to": "2026-12-25"}}),
+        with_blocks(fab=[{"label": "x", "action": {"type": "sheet", "name": "delete_everything"}}]),
+        {"body": {"screens": {"settings": {"blocks": []}}}},
+    ]
+    for body in bad:
+        r = await admin.post("/platform-admin/ui/versions", json=body)
+        assert r.status_code == 422, body
+
+
+async def test_preview_bundle_shows_the_newest_draft_to_admins_only(make_user, client):
+    admin = await _admin(make_user)
+    user = await make_user()
+    published = (await admin.post("/platform-admin/ui/versions", json={"body": {"theme": {"font": "nunito"}}})).json()
+    await admin.post(f"/platform-admin/ui/versions/{published['id']}/publish")
+    await admin.post("/platform-admin/ui/versions", json={"body": {"screens": {"personal_home": HOME}}})
+
+    r = await user.get("/platform-admin/ui/preview-bundle")
+    assert r.status_code == 403
+
+    preview = (await admin.get("/platform-admin/ui/preview-bundle")).json()
+    assert preview["preview"] is True
+    assert preview["theme"]["font"] == "manrope"  # the draft's theme, not the published one
+    assert preview["screens"]["personal_home"]["blocks"][0]["id"] == "header"
+
+    public = (await client.get("/ui/bundle", headers={"X-UI-Schema": "2"})).json()
+    assert public["theme"]["font"] == "nunito"
+    assert public["screens"] == {}
+
+
+async def test_meta_gives_the_editor_its_choices(make_user):
+    admin = await _admin(make_user)
+    meta = (await admin.get("/platform-admin/ui/meta")).json()
+    assert "banner" in meta["block_types"]
+    assert "/reports" in meta["routes"]
+    assert meta["sheets"] == ["income", "quick_expense"]
+    assert meta["screen_defaults"]["personal_home"]["blocks"][0]["type"] == "circle_header"
+
+
+async def test_built_in_screen_round_trips_through_a_draft(make_user):
+    admin = await _admin(make_user)
+    meta = (await admin.get("/platform-admin/ui/meta")).json()
+    screen = meta["screen_defaults"]["personal_home"]
+    r = await admin.post("/platform-admin/ui/versions", json={"body": {"screens": {"personal_home": screen}}})
+    assert r.status_code == 201, r.text
+    saved = r.json()["body"]["screens"]["personal_home"]
+    # What the server sends back is accepted again unchanged (the admin panel re-saves it).
+    r = await admin.put(
+        f"/platform-admin/ui/versions/{r.json()['id']}", json={"body": {"screens": {"personal_home": saved}}}
+    )
+    assert r.status_code == 200, r.text
+    assert [b["id"] for b in r.json()["body"]["screens"]["personal_home"]["blocks"]] == [
+        "header",
+        "month",
+        "balance",
+        "quick",
+        "feed",
+    ]

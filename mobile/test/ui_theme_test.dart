@@ -121,7 +121,7 @@ void main() {
       final first = await repo.fetch();
       expect(first!.revision, 3);
       expect(first.theme.font, 'rubik');
-      expect(fake.requests.single.headers['X-UI-Schema'], '1');
+      expect(fake.requests.single.headers['X-UI-Schema'], '$uiSchemaVersion');
 
       expect(await repo.fetch(), isNull); // unchanged: 304
       expect(fake.requests.last.headers['If-None-Match'], '"abc"');

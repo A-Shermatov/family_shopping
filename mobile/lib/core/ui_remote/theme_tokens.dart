@@ -6,8 +6,9 @@ import 'package:flutter/painting.dart';
 /// unknown font is skipped and the app keeps its built-in value for it, so a
 /// mistake on the server can never break the app.
 
-/// Bumped when the app learns a new kind of server setting (stage 2: screens).
-const uiSchemaVersion = 1;
+/// What the app understands of the server's settings: 1 theme, 2 screens from blocks.
+/// Bumped when the app learns a new block type or action.
+const uiSchemaVersion = 2;
 
 /// Font keys the server may send, mapped to Google Fonts family names.
 const uiFonts = <String, String>{

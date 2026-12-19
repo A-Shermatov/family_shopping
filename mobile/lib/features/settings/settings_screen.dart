@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/sync/live_sync.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/ui_remote/ui_bundle.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../auth/auth_controller.dart';
@@ -147,6 +148,21 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ],
           ),
+          if (me.isPlatformAdmin) ...[
+            const SizedBox(height: 8),
+            CardBox(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: SwitchListTile(
+                value: ref.watch(uiPreviewProvider),
+                onChanged: (v) => ref.read(uiPreviewProvider.notifier).set(v),
+                title: const Text('Черновик дизайна', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                  'Только на этом телефоне: последний черновик из админки вместо опубликованной версии',
+                  style: TextStyle(color: c.muted, fontSize: 12.5),
+                ),
+              ),
+            ),
+          ],
           const SectionLabel('Уведомления'),
           notifications.when(
             loading: () => const Padding(padding: EdgeInsets.all(16), child: LoadingView()),

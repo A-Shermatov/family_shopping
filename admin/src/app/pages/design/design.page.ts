@@ -2,8 +2,9 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { AdminApi } from '../../core/api.service';
-import { ThemeRadius, UiBody, UiMeta, UiVersion } from '../../core/models';
+import { ThemeRadius, UiBody, UiMeta, UiScreen, UiVersion } from '../../core/models';
 import { Toasts, formatDateTime } from '../../core/ui';
+import { ScreenEditorComponent } from './screen-editor.component';
 
 type Mode = 'light' | 'dark';
 
@@ -80,50 +81,93 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
 /** The app's theme (colours, font, corner radii), published to every phone. */
 @Component({
   selector: 'app-design',
-  imports: [FormsModule],
+  imports: [FormsModule, ScreenEditorComponent],
   template: `
     <div class="page">
       <div class="page-head">
         <div>
           <h1>Дизайн приложения</h1>
           <p class="muted">
-            Цвета, шрифт и скругления. Черновик видите только вы; после публикации приложение подхватит тему при
-            следующем запуске или возвращении в него.
+            Тема (цвета, шрифт, скругления) и экран «Обзор» в «Моё». Черновик видите только вы; после публикации
+            приложение подхватит его при следующем запуске или возвращении в него.
           </p>
         </div>
       </div>
 
       @if (meta(); as m) {
+        <div class="card draftbar">
+          <div class="head">
+            <h2>
+              @if (draftId()) {
+                Черновик №{{ draftId() }}
+              } @else {
+                Новый черновик
+              }
+            </h2>
+            <div class="segmented">
+              <button type="button" [class.on]="tab() === 'theme'" (click)="tab.set('theme')">Тема</button>
+              <button type="button" [class.on]="tab() === 'screen'" (click)="tab.set('screen')">Экран «Обзор» в «Моё»</button>
+            </div>
+          </div>
+          <label class="field">
+            Заметка к версии
+            <input class="input" maxlength="200" [ngModel]="note()" (ngModelChange)="note.set($event)" name="note" placeholder="Например, новогодняя тема" />
+          </label>
+          @if (warnings().length) {
+            <div class="warnings">
+              @for (w of warnings(); track w) {
+                <p>{{ w }}</p>
+              }
+            </div>
+          }
+          <div class="actions">
+            <button type="button" class="btn" [disabled]="busy()" (click)="save()">Сохранить черновик</button>
+            <button type="button" class="btn primary" [disabled]="busy()" (click)="saveAndPublish()">Опубликовать</button>
+            <button type="button" class="btn ghost" [disabled]="busy()" (click)="startFrom(null)">Начать заново со встроенного вида</button>
+          </div>
+          <p class="muted small">
+            Проверить черновик на своём телефоне: в приложении Настройки → «Черновик дизайна» (видно только администраторам).
+          </p>
+        </div>
+
+        @if (tab() === 'screen') {
+          @if (screen; as sc) {
+            <div class="screenbar">
+              <div class="segmented">
+                <button type="button" [class.on]="mode() === 'light'" (click)="mode.set('light')">Светлая</button>
+                <button type="button" [class.on]="mode() === 'dark'" (click)="mode.set('dark')">Тёмная</button>
+              </div>
+              <button type="button" class="btn ghost" (click)="screen = null">Вернуть встроенный экран</button>
+            </div>
+            <app-screen-editor [screen]="sc" [meta]="m" [radius]="radius()" [color]="colorFn" />
+          } @else {
+            <div class="card">
+              <h2>Экран «Обзор» сейчас встроенный</h2>
+              <p class="muted">Шапка, сумма за месяц, остаток, быстрые кнопки и лента, кнопки «Приход» и «Расход».</p>
+              <button type="button" class="btn primary" (click)="customizeScreen()">Настроить экран</button>
+            </div>
+          }
+        }
+
         <div class="row">
+          @if (tab() === 'theme') {
           <div class="card wide editor">
             <div class="head">
-              <h2>
-                @if (draftId()) {
-                  Черновик №{{ draftId() }}
-                } @else {
-                  Новый черновик
-                }
-              </h2>
+              <h2>Тема</h2>
               <div class="segmented">
                 <button type="button" [class.on]="mode() === 'light'" (click)="mode.set('light')">Светлая</button>
                 <button type="button" [class.on]="mode() === 'dark'" (click)="mode.set('dark')">Тёмная</button>
               </div>
             </div>
 
-            <div class="grid2">
-              <label class="field">
-                Шрифт
-                <select class="input" [ngModel]="font()" (ngModelChange)="font.set($event)" name="font">
-                  @for (f of m.fonts; track f) {
-                    <option [value]="f">{{ fontLabel(f) }}</option>
-                  }
-                </select>
-              </label>
-              <label class="field">
-                Заметка к версии
-                <input class="input" maxlength="200" [ngModel]="note()" (ngModelChange)="note.set($event)" name="note" placeholder="Например, новогодняя тема" />
-              </label>
-            </div>
+            <label class="field">
+              Шрифт
+              <select class="input" [ngModel]="font()" (ngModelChange)="font.set($event)" name="font">
+                @for (f of m.fonts; track f) {
+                  <option [value]="f">{{ fontLabel(f) }}</option>
+                }
+              </select>
+            </label>
 
             <h3>Скругления, px</h3>
             <div class="radii">
@@ -150,22 +194,11 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
               }
             </div>
 
-            @if (warnings().length) {
-              <div class="warnings">
-                @for (w of warnings(); track w) {
-                  <p>{{ w }}</p>
-                }
-              </div>
-            }
-
-            <div class="actions">
-              <button type="button" class="btn" [disabled]="busy()" (click)="save()">Сохранить черновик</button>
-              <button type="button" class="btn primary" [disabled]="busy()" (click)="saveAndPublish()">Опубликовать</button>
-              <button type="button" class="btn ghost" [disabled]="busy()" (click)="startFrom(null)">Начать заново со встроенной темы</button>
-            </div>
           </div>
+          }
 
           <div class="narrow side">
+            @if (tab() === 'theme') {
             <div class="card">
               <h2>Предпросмотр</h2>
               <p class="muted small">Примерно, как в приложении. Шрифт показывается, только если он есть на этом компьютере.</p>
@@ -192,6 +225,7 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
                 </div>
               </div>
             </div>
+            }
 
             <div class="card">
               <h2>Версии</h2>
@@ -236,6 +270,10 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
     h2 { margin: 0 0 12px; font-size: 18px; }
     h3 { margin: 18px 0 10px; font-size: 15px; }
     .small { font-size: 12.5px; }
+    .draftbar { margin-bottom: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .screenbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    app-screen-editor { display: block; margin-bottom: 14px; }
     .editor .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
     .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .radii { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
@@ -247,9 +285,9 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
     .token-text b { font-size: 13.5px; }
     .hex { height: 36px; font-family: ui-monospace, monospace; font-size: 13px; }
     .hex.bad { border-color: var(--danger-ink); }
-    .warnings { margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: var(--warn); color: var(--warn-ink); font-weight: 600; font-size: 13.5px; }
+    .warnings { padding: 10px 14px; border-radius: 12px; background: var(--warn); color: var(--warn-ink); font-weight: 600; font-size: 13.5px; }
     .warnings p { margin: 4px 0; }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
     .side { display: flex; flex-direction: column; gap: 14px; }
     .phone { border-radius: 28px; padding: 14px 12px 12px; display: flex; flex-direction: column; gap: 10px; border: 6px solid #1b1f1d; max-width: 320px; }
     .hero { padding: 14px; display: flex; flex-direction: column; gap: 4px; }
@@ -280,6 +318,11 @@ export class DesignPage {
   readonly versions = signal<UiVersion[]>([]);
   readonly busy = signal(false);
   readonly mode = signal<Mode>('light');
+  readonly tab = signal<'theme' | 'screen'>('theme');
+
+  /** The «Обзор» screen being edited; null keeps the app's built-in layout. Edited in place. */
+  screen: UiScreen | null = null;
+  readonly colorFn = (token: string): string => this.c(token);
 
   /** The draft being edited (null: not saved yet). */
   readonly draftId = signal<number | null>(null);
@@ -415,7 +458,14 @@ export class DesignPage {
   }
 
   private body(): UiBody {
-    return { theme: { font: this.font(), radius: this.radius(), colors: this.colors() } };
+    const body: UiBody = { theme: { font: this.font(), radius: this.radius(), colors: this.colors() } };
+    if (this.screen) body.screens = { personal_home: this.screen };
+    return body;
+  }
+
+  customizeScreen(): void {
+    const def = this.meta()?.screen_defaults['personal_home'];
+    if (def) this.screen = structuredClone(def);
   }
 
   private load(body: UiBody | null): void {
@@ -423,6 +473,8 @@ export class DesignPage {
     this.font.set(body?.theme.font ?? 'manrope');
     this.radius.set({ ...(m?.radius_defaults ?? this.radius()), ...(body?.theme.radius ?? {}) });
     this.colors.set({ light: { ...(body?.theme.colors.light ?? {}) }, dark: { ...(body?.theme.colors.dark ?? {}) } });
+    const screen = body?.screens?.['personal_home'];
+    this.screen = screen ? structuredClone(screen) : null;
   }
 
   edit(v: UiVersion): void {
@@ -470,7 +522,7 @@ export class DesignPage {
 
   async saveAndPublish(): Promise<void> {
     const extra = this.warnings().length ? '\n\nЕсть предупреждения о контрасте, текст может плохо читаться.' : '';
-    if (!confirm(`Опубликовать тему для всех пользователей приложения?${extra}`)) return;
+    if (!confirm(`Опубликовать дизайн для всех пользователей приложения?${extra}`)) return;
     this.busy.set(true);
     try {
       const saved = await this.persist();
@@ -488,7 +540,7 @@ export class DesignPage {
   }
 
   async rollback(v: UiVersion): Promise<void> {
-    if (!confirm(`Вернуть тему ревизии ${v.revision} для всех пользователей?`)) return;
+    if (!confirm(`Вернуть дизайн ревизии ${v.revision} для всех пользователей?`)) return;
     this.busy.set(true);
     try {
       const published = await this.api.publishUiVersion(v.id);

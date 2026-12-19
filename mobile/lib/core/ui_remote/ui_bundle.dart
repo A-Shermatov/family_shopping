@@ -7,22 +7,40 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../providers.dart';
+import '../../features/auth/auth_controller.dart';
 import 'theme_tokens.dart';
+import 'ui_screen.dart';
 
 /// What the server publishes for the app's look (GET /ui/bundle).
 class UiBundle {
-  const UiBundle({required this.revision, required this.theme});
+  const UiBundle({required this.revision, required this.theme, this.screens = const {}, this.preview = false});
 
   /// 0: nothing published, or no answer from the server yet.
   final int revision;
   final ThemeTokens theme;
 
+  /// Screens the server lays out; a screen not here keeps the app's built-in layout.
+  final Map<String, UiScreen> screens;
+
+  /// A platform admin's view of the newest draft (Настройки → «Черновик дизайна»).
+  final bool preview;
+
   static const builtIn = UiBundle(revision: 0, theme: ThemeTokens.builtIn);
 
-  factory UiBundle.fromJson(Object? json) {
+  factory UiBundle.fromJson(Object? json, {bool preview = false}) {
     if (json is! Map) return builtIn;
     final revision = json['revision'];
-    return UiBundle(revision: revision is int ? revision : 0, theme: ThemeTokens.fromJson(json['theme']));
+    final screens = json['screens'];
+    return UiBundle(
+      revision: revision is int ? revision : 0,
+      theme: ThemeTokens.fromJson(json['theme']),
+      screens: {
+        if (screens is Map)
+          for (final e in screens.entries)
+            if (e.key is String && UiScreen.fromJson(e.value) != null) e.key as String: UiScreen.fromJson(e.value)!,
+      },
+      preview: preview,
+    );
   }
 }
 
@@ -95,15 +113,36 @@ final uiRepositoryProvider = Provider<UiRepository>(
   (ref) => UiRepository(ref.watch(sharedPrefsProvider), ref.watch(serverUrlProvider)),
 );
 
+/// A platform admin can see the newest draft on their own phone before publishing it.
+class UiPreviewNotifier extends Notifier<bool> {
+  static const _key = 'ui.preview';
+
+  @override
+  bool build() {
+    final admin = ref.watch(authControllerProvider.select((a) => a.valueOrNull?.isPlatformAdmin ?? false));
+    return admin && (ref.watch(sharedPrefsProvider).getBool(_key) ?? false);
+  }
+
+  Future<void> set(bool on) async {
+    await ref.read(sharedPrefsProvider).setBool(_key, on);
+    ref.invalidateSelf();
+  }
+}
+
+final uiPreviewProvider = NotifierProvider<UiPreviewNotifier, bool>(UiPreviewNotifier.new);
+
 /// The look in use: the saved bundle at once, then whatever the server has.
 class UiBundleNotifier extends Notifier<UiBundle> {
   static const _minInterval = Duration(seconds: 15);
   DateTime? _lastFetch;
+  String? _lastBody;
 
   @override
   UiBundle build() {
     final repo = ref.watch(uiRepositoryProvider);
+    ref.watch(uiPreviewProvider);
     _lastFetch = null;
+    _lastBody = null;
     scheduleMicrotask(refresh);
     return repo.cached() ?? UiBundle.builtIn;
   }
@@ -113,9 +152,25 @@ class UiBundleNotifier extends Notifier<UiBundle> {
     final now = DateTime.now();
     if (!force && _lastFetch != null && now.difference(_lastFetch!) < _minInterval) return;
     _lastFetch = now;
+    if (ref.read(uiPreviewProvider)) {
+      try {
+        final data = await ref.read(apiClientProvider).get<Map<String, dynamic>>('/platform-admin/ui/preview-bundle');
+        final body = jsonEncode(data);
+        if (body != _lastBody) {
+          _lastBody = body;
+          state = UiBundle.fromJson(data, preview: true);
+        }
+      } catch (e) {
+        debugPrint('UI preview: $e');
+      }
+      return;
+    }
     final fresh = await ref.read(uiRepositoryProvider).fetch();
-    if (fresh != null && (fresh.revision != state.revision || fresh.theme != state.theme)) state = fresh;
+    if (fresh != null) state = fresh;
   }
 }
 
 final uiBundleProvider = NotifierProvider<UiBundleNotifier, UiBundle>(UiBundleNotifier.new);
+
+/// The layout of one screen: the server's, or the app's own when the server sets none.
+UiScreen uiScreen(WidgetRef ref, String key, UiScreen builtIn) => ref.watch(uiBundleProvider.select((b) => b.screens[key])) ?? builtIn;
