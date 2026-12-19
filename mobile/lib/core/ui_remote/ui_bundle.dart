@@ -1,0 +1,121 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../providers.dart';
+import 'theme_tokens.dart';
+
+/// What the server publishes for the app's look (GET /ui/bundle).
+class UiBundle {
+  const UiBundle({required this.revision, required this.theme});
+
+  /// 0: nothing published, or no answer from the server yet.
+  final int revision;
+  final ThemeTokens theme;
+
+  static const builtIn = UiBundle(revision: 0, theme: ThemeTokens.builtIn);
+
+  factory UiBundle.fromJson(Object? json) {
+    if (json is! Map) return builtIn;
+    final revision = json['revision'];
+    return UiBundle(revision: revision is int ? revision : 0, theme: ThemeTokens.fromJson(json['theme']));
+  }
+}
+
+/// Downloads the bundle and keeps the last one on the phone.
+///
+/// Kept apart from the offline cache on purpose: that one is wiped on logout,
+/// while the look should stay (the login screen uses it too). It is stored per
+/// server, so switching servers in «Настройки → Сервер» doesn't carry a foreign theme.
+class UiRepository {
+  UiRepository(this._prefs, this._baseUrl, {Dio? dio})
+      : _dio = dio ??
+            Dio(BaseOptions(
+              connectTimeout: const Duration(seconds: 8),
+              receiveTimeout: const Duration(seconds: 10),
+              headers: const {'ngrok-skip-browser-warning': '1'},
+            ));
+
+  final SharedPreferences _prefs;
+  final String _baseUrl;
+  final Dio _dio;
+
+  static const _key = 'ui.bundle';
+
+  Map<String, dynamic>? _stored() {
+    final raw = _prefs.getString(_key);
+    if (raw == null) return null;
+    try {
+      final data = (jsonDecode(raw) as Map).cast<String, dynamic>();
+      return data['server'] == _baseUrl ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The last bundle saved for this server, or null.
+  UiBundle? cached() {
+    final stored = _stored();
+    return stored == null ? null : UiBundle.fromJson(stored['body']);
+  }
+
+  /// A newer bundle from the server, or null when it is unchanged or unreachable.
+  Future<UiBundle?> fetch() async {
+    final etag = _stored()?['etag'] as String?;
+    try {
+      final r = await _dio.get<Object?>(
+        '$_baseUrl/ui/bundle',
+        options: Options(
+          headers: {'X-UI-Schema': '$uiSchemaVersion', if (etag != null) 'If-None-Match': etag},
+          validateStatus: (s) => s == 200 || s == 304,
+          responseType: ResponseType.json,
+        ),
+      );
+      if (r.statusCode == 304) return null;
+      final body = r.data;
+      if (body is! Map) return null;
+      await _prefs.setString(
+        _key,
+        jsonEncode({'server': _baseUrl, 'etag': r.headers.value('etag'), 'body': body}),
+      );
+      return UiBundle.fromJson(body);
+    } catch (e) {
+      // Offline or an old server without /ui/bundle: keep what we have.
+      debugPrint('UI bundle: $e');
+      return null;
+    }
+  }
+}
+
+final uiRepositoryProvider = Provider<UiRepository>(
+  (ref) => UiRepository(ref.watch(sharedPrefsProvider), ref.watch(serverUrlProvider)),
+);
+
+/// The look in use: the saved bundle at once, then whatever the server has.
+class UiBundleNotifier extends Notifier<UiBundle> {
+  static const _minInterval = Duration(seconds: 15);
+  DateTime? _lastFetch;
+
+  @override
+  UiBundle build() {
+    final repo = ref.watch(uiRepositoryProvider);
+    _lastFetch = null;
+    scheduleMicrotask(refresh);
+    return repo.cached() ?? UiBundle.builtIn;
+  }
+
+  /// Asks the server for a newer bundle (cheap: 304 when nothing changed).
+  Future<void> refresh({bool force = false}) async {
+    final now = DateTime.now();
+    if (!force && _lastFetch != null && now.difference(_lastFetch!) < _minInterval) return;
+    _lastFetch = now;
+    final fresh = await ref.read(uiRepositoryProvider).fetch();
+    if (fresh != null && (fresh.revision != state.revision || fresh.theme != state.theme)) state = fresh;
+  }
+}
+
+final uiBundleProvider = NotifierProvider<UiBundleNotifier, UiBundle>(UiBundleNotifier.new);

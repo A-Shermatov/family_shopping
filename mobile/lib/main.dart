@@ -10,6 +10,7 @@ import 'core/providers.dart';
 import 'core/push/push_service.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'core/ui_remote/ui_bundle.dart';
 import 'features/circles/circles_data.dart';
 import 'features/items/items_data.dart';
 
@@ -36,19 +37,27 @@ class FamilyApp extends ConsumerStatefulWidget {
   ConsumerState<FamilyApp> createState() => _FamilyAppState();
 }
 
-class _FamilyAppState extends ConsumerState<FamilyApp> {
+class _FamilyAppState extends ConsumerState<FamilyApp> with WidgetsBindingObserver {
   StreamSubscription<PushTarget>? _taps;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _taps = ref.read(pushServiceProvider).taps.stream.listen(_openFromPush);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _taps?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back in the app: pick up a theme published in the admin panel meanwhile.
+    if (state == AppLifecycleState.resumed) ref.read(uiBundleProvider.notifier).refresh();
   }
 
   Future<void> _openFromPush(PushTarget target) async {
@@ -70,12 +79,13 @@ class _FamilyAppState extends ConsumerState<FamilyApp> {
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
+    final tokens = ref.watch(uiBundleProvider.select((b) => b.theme));
     return MaterialApp.router(
       title: 'Семейный трекер',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: scaffoldMessengerKey,
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
+      theme: buildTheme(Brightness.light, tokens),
+      darkTheme: buildTheme(Brightness.dark, tokens),
       themeMode: ref.watch(themeModeProvider),
       locale: const Locale('ru'),
       supportedLocales: const [Locale('ru'), Locale('en')],

@@ -25,6 +25,8 @@ from app.modules.platform_admin.schemas import (
     DayCount,
     PlatformStats,
 )
+from app.modules.ui import service as ui_service
+from app.modules.ui.schemas import UiBody, UiMeta, UiVersionOut
 from app.modules.users import service as users_service
 
 
@@ -272,3 +274,50 @@ async def audit_log(target_type: str | None, limit: int, offset: int) -> tuple[l
         payload = r.pop("payload_json")
         result.append(AuditOut(**r, payload=json.loads(payload) if isinstance(payload, str | bytes) else payload))
     return result, total
+
+
+# --- app design (backend-driven UI) -------------------------------------------
+
+
+def ui_meta() -> UiMeta:
+    return ui_service.meta()
+
+
+async def ui_versions() -> list[UiVersionOut]:
+    async with db.connection() as conn:
+        return await ui_service.list_versions(conn)
+
+
+async def ui_version(version_id: int) -> UiVersionOut:
+    async with db.connection() as conn:
+        return await ui_service.get_version(conn, version_id)
+
+
+async def ui_create_draft(ctx: AdminContext, body: UiBody, note: str | None) -> UiVersionOut:
+    async with db.transaction() as conn:
+        version_id = await ui_service.create_draft(conn, body, note, ctx.admin_id)
+        await _audit(conn, ctx, "ui.draft_create", "ui_version", version_id)
+        return await ui_service.get_version(conn, version_id)
+
+
+async def ui_update_draft(ctx: AdminContext, version_id: int, body: UiBody, note: str | None) -> UiVersionOut:
+    async with db.transaction() as conn:
+        await ui_service.update_draft(conn, version_id, body, note)
+        await _audit(conn, ctx, "ui.draft_update", "ui_version", version_id)
+        return await ui_service.get_version(conn, version_id)
+
+
+async def ui_delete_draft(ctx: AdminContext, version_id: int) -> None:
+    async with db.transaction() as conn:
+        await ui_service.delete_draft(conn, version_id)
+        await _audit(conn, ctx, "ui.draft_delete", "ui_version", version_id)
+
+
+async def ui_publish(ctx: AdminContext, version_id: int) -> UiVersionOut:
+    async with db.transaction() as conn:
+        published_id, revision, rollback = await ui_service.publish(conn, version_id, ctx.admin_id)
+        action = "ui.rollback" if rollback else "ui.publish"
+        await _audit(conn, ctx, action, "ui_version", published_id, revision=revision, source_version=version_id)
+        result = await ui_service.get_version(conn, published_id)
+    ui_service.forget_cache()
+    return result

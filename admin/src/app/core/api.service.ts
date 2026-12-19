@@ -12,6 +12,9 @@ import {
   ListResponse,
   PlatformSettings,
   PlatformStats,
+  UiBody,
+  UiMeta,
+  UiVersion,
 } from './models';
 
 export const API = '/api/v1';
@@ -54,6 +57,10 @@ export class AdminApi {
 
   private patch<T>(url: string, body: unknown): Promise<T> {
     return firstValueFrom(this.http.patch<T>(url, body));
+  }
+
+  private put<T>(url: string, body: unknown): Promise<T> {
+    return firstValueFrom(this.http.put<T>(url, body));
   }
 
   private delete<T>(url: string): Promise<T> {
@@ -139,5 +146,25 @@ export class AdminApi {
   }
   audit(query: { target_type?: string | null; limit: number; offset: number }) {
     return this.get<ListResponse<AuditEntry>>(`${ADMIN}/audit`, query);
+  }
+
+  // app design (backend-driven UI)
+  uiMeta() {
+    return this.get<UiMeta>(`${ADMIN}/ui/meta`);
+  }
+  uiVersions() {
+    return this.get<UiVersion[]>(`${ADMIN}/ui/versions`);
+  }
+  createUiDraft(body: UiBody, note: string | null) {
+    return this.post<UiVersion>(`${ADMIN}/ui/versions`, { body, note });
+  }
+  updateUiDraft(id: number, body: UiBody, note: string | null) {
+    return this.put<UiVersion>(`${ADMIN}/ui/versions/${id}`, { body, note });
+  }
+  deleteUiDraft(id: number) {
+    return this.delete(`${ADMIN}/ui/versions/${id}`);
+  }
+  publishUiVersion(id: number) {
+    return this.post<UiVersion>(`${ADMIN}/ui/versions/${id}/publish`);
   }
 }
