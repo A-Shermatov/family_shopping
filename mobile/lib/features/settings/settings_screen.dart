@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_error.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../../core/sync/live_sync.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
@@ -173,12 +174,17 @@ class SettingsScreen extends ConsumerWidget {
           const SectionLabel('Подключение'),
           CardBox(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: ListTile(
-              leading: const Icon(Icons.dns_outlined),
-              title: const Text('Сервер', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(ServerUrlNotifier.display(ref.watch(serverUrlProvider)), style: TextStyle(color: c.muted)),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => showServerSheet(context, ref),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.dns_outlined),
+                  title: const Text('Сервер', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(ServerUrlNotifier.display(ref.watch(serverUrlProvider)), style: TextStyle(color: c.muted)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => showServerSheet(context, ref),
+                ),
+                const _LiveStatusTile(),
+              ],
             ),
           ),
           const SectionLabel('Безопасность'),
@@ -277,6 +283,33 @@ class _ThemeTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+/// Whether changes from other phones arrive at once (WebSocket) or only by the periodic check.
+class _LiveStatusTile extends ConsumerWidget {
+  const _LiveStatusTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final status = ref.watch(liveStatusProvider);
+    final (icon, color, text) = switch (status.state) {
+      LiveState.live => (Icons.bolt_rounded, c.acc, 'Работают: изменения приходят сразу'),
+      LiveState.connecting => (Icons.sync_rounded, c.muted, 'Подключаюсь…'),
+      LiveState.offline => (
+          Icons.sync_problem_rounded,
+          c.danger,
+          'Нет соединения${status.reason == null ? '' : ': ${status.reason}'}. '
+              'Пока проверяю изменения раз в ${LiveSync.fallbackPoll.inSeconds} с',
+        ),
+    };
+    return ListTile(
+      leading: Icon(icon, color: color),
+      title: const Text('Живые обновления', style: TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Text(text, style: TextStyle(color: c.muted, fontSize: 12.5)),
     );
   }
 }
