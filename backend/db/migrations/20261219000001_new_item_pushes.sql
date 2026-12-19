@@ -11,5 +11,6 @@ ALTER TABLE notification_outbox
     ADD KEY ix_outbox_collapse (user_id, collapse_key, status);
 
 -- migrate:down
-ALTER TABLE notification_outbox DROP KEY ix_outbox_collapse, DROP COLUMN collapse_key;
+-- The new index also served the user_id foreign key, so give it its own one back first.
+ALTER TABLE notification_outbox ADD KEY fk_outbox_user (user_id), DROP KEY ix_outbox_collapse, DROP COLUMN collapse_key;
 ALTER TABLE user_notification_settings DROP COLUMN quiet_hours, DROP COLUMN new_items;
