@@ -525,6 +525,7 @@ async def run_due_recurring(limit: int = 100) -> int:
                         item_ids=[item_id],
                         user_id=rule["created_by"],
                         urgent=False,
+                        recurring=True,
                     )
             next_run = rule["next_run_on"]
             while next_run <= today:

@@ -1,9 +1,10 @@
 import json
+from datetime import datetime
 from typing import Any
 
 import aiomysql
 
-from app.core.db import execute, execute_many, fetch_all, placeholders
+from app.core.db import execute, execute_many, fetch_all, fetch_one, placeholders
 
 
 async def upsert_device(conn: aiomysql.Connection, user_id: int, token: str, platform: str) -> None:
@@ -49,6 +50,45 @@ async def enqueue(conn: aiomysql.Connection, rows: list[tuple[int, str, str, str
     )
 
 
+async def pending_collapsed(conn: aiomysql.Connection, user_id: int, collapse_key: str) -> dict[str, Any] | None:
+    """A queued push about the same thing that the worker has not picked up yet (locked for merging)."""
+    return await fetch_one(
+        conn,
+        "SELECT id, data_json FROM notification_outbox "
+        "WHERE user_id = %s AND collapse_key = %s AND status = 'pending' AND attempts = 0 "
+        "ORDER BY id DESC LIMIT 1 FOR UPDATE",
+        (user_id, collapse_key),
+    )
+
+
+async def enqueue_collapsible(
+    conn: aiomysql.Connection,
+    user_id: int,
+    kind: str,
+    title: str,
+    body: str,
+    data: dict[str, Any],
+    collapse_key: str,
+    send_at: datetime,
+) -> None:
+    await execute(
+        conn,
+        "INSERT INTO notification_outbox (user_id, kind, title, body, data_json, collapse_key, next_attempt_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (user_id, kind, title[:200], body[:500], json.dumps(data), collapse_key, send_at),
+    )
+
+
+async def update_pending(
+    conn: aiomysql.Connection, outbox_id: int, title: str, body: str, data: dict[str, Any]
+) -> None:
+    await execute(
+        conn,
+        "UPDATE notification_outbox SET title = %s, body = %s, data_json = %s WHERE id = %s AND attempts = 0",
+        (title[:200], body[:500], json.dumps(data), outbox_id),
+    )
+
+
 async def lease_batch(conn: aiomysql.Connection, limit: int, lease_seconds: int) -> list[dict[str, Any]]:
     """Take a batch of due notifications. SKIP LOCKED lets several workers run side by side.
 
@@ -57,7 +97,7 @@ async def lease_batch(conn: aiomysql.Connection, limit: int, lease_seconds: int)
     """
     rows = await fetch_all(
         conn,
-        "SELECT id, user_id, kind, title, body, data_json, attempts FROM notification_outbox "
+        "SELECT id, user_id, kind, title, body, data_json, collapse_key, attempts FROM notification_outbox "
         "WHERE status = 'pending' AND next_attempt_at <= NOW(6) ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED",
         (limit,),
     )

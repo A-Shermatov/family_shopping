@@ -42,15 +42,19 @@ class PersonRef(ApiModel):
 
 class NotificationSettings(ApiModel):
     urgent_items: bool
+    new_items: bool
     items_taken: bool
     items_bought: bool
     join_requests: bool
     weekly_report: bool
+    quiet_hours: bool
 
 
 class NotificationSettingsUpdate(ApiModel):
     urgent_items: bool | None = None
+    new_items: bool | None = None
     items_taken: bool | None = None
     items_bought: bool | None = None
     join_requests: bool | None = None
     weekly_report: bool | None = None
+    quiet_hours: bool | None = None
