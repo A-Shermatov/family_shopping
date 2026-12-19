@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../features/auth/auth_controller.dart';
+import '../../features/circles/circles_data.dart';
 import '../providers.dart';
 import '../theme/app_theme.dart';
+import 'ui_bundle.dart';
 import 'ui_screen.dart';
 
 /// Blocks that any screen can show: a banner, a line of text, a gap.
@@ -26,14 +31,74 @@ class DismissedBlocksNotifier extends Notifier<Set<String>> {
 
 final dismissedBlocksProvider = NotifierProvider<DismissedBlocksNotifier, Set<String>>(DismissedBlocksNotifier.new);
 
-/// The blocks of [screen] to show today: within their dates and not closed by the person.
+/// The person looking, for blocks meant only for some people.
+UiViewer uiViewer(WidgetRef ref) {
+  final circle = ref.watch(currentCircleProvider).valueOrNull;
+  final me = ref.watch(authControllerProvider).valueOrNull;
+  return UiViewer(role: circle?.role, circleKind: circle?.kind, signedUpAt: me?.createdAt);
+}
+
+/// The blocks of [screen] to show now: within their dates, meant for this person and not closed by them.
 List<UiBlock> visibleBlocks(WidgetRef ref, UiScreen screen, {DateTime? now}) {
   final dismissed = ref.watch(dismissedBlocksProvider);
+  final viewer = uiViewer(ref);
   final today = now ?? DateTime.now();
   return [
     for (final b in screen.blocks)
-      if (b.visibleOn(today) && !(b.type == 'banner' && dismissed.contains(b.id))) b,
+      if (b.visibleFor(viewer, today) && !(b.type == 'banner' && dismissed.contains(b.id))) b,
   ];
+}
+
+/// Runs what a banner or button asks for. Bottom sheets need the screen's own data, so the
+/// screen opens them through [onSheet]; elsewhere they do nothing.
+Future<void> runUiAction(BuildContext context, WidgetRef ref, UiAction action, {void Function(UiSheet sheet)? onSheet}) async {
+  switch (action) {
+    case UiSheet():
+      onSheet?.call(action);
+    case UiNavigate(route: '/settings'):
+      context.push('/settings');
+    case UiNavigate(:final route):
+      context.go(route);
+    case UiOpenUrl(:final uri):
+      // Checked on the server too; a link outside the allowed domains is never opened.
+      if (!ref.read(uiBundleProvider).allowsLink(uri)) return;
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) showMessage('Не удалось открыть ссылку');
+  }
+}
+
+/// Banners and text the server places at the top of a screen («Список», «Отчёты»).
+/// Shows nothing when there are none.
+class UiSlot extends ConsumerWidget {
+  const UiSlot(this.screenKey, {super.key, this.bottom = 12});
+
+  final String screenKey;
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final screen = ref.watch(uiBundleProvider.select((b) => b.screens[screenKey]));
+    if (screen == null) return const SizedBox.shrink();
+    final blocks = visibleBlocks(ref, screen);
+    if (blocks.isEmpty) return const SizedBox.shrink();
+    void run(UiAction a) => runUiAction(context, ref, a);
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottom),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < blocks.length; i++) ...[
+            if (i > 0) SizedBox(height: uiBlockGap(blocks[i].type)),
+            switch (blocks[i].type) {
+              'banner' => UiBannerBlock(block: blocks[i], onAction: run),
+              'text' => UiTextBlock(block: blocks[i]),
+              'spacer' => SizedBox(height: blocks[i].number('height', fallback: 12, max: 64).toDouble()),
+              _ => const SizedBox.shrink(),
+            },
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 ({Color bg, Color fg}) _tone(AppColors c, String? tone) => switch (tone) {

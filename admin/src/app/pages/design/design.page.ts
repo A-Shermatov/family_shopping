@@ -2,9 +2,9 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { AdminApi } from '../../core/api.service';
-import { ThemeRadius, UiBody, UiMeta, UiScreen, UiVersion } from '../../core/models';
+import { ThemeRadius, UiBody, UiMeta, UiNav, UiNavTab, UiScreen, UiVersion } from '../../core/models';
 import { Toasts, formatDateTime } from '../../core/ui';
-import { ScreenEditorComponent } from './screen-editor.component';
+import { ICON_LABELS, ScreenEditorComponent } from './screen-editor.component';
 
 type Mode = 'light' | 'dark';
 
@@ -52,6 +52,40 @@ const RADIUS_LABELS: { key: keyof ThemeRadius; label: string }[] = [
   { key: 'sheet', label: 'Шторки снизу' },
 ];
 
+const SCREENS = [
+  {
+    key: 'personal_home',
+    label: '«Обзор» в «Моё»',
+    title: 'Блоки экрана «Обзор» в «Моё»',
+    hint: 'Сверху вниз, как в приложении. Данные внутри блоков приложение берёт само.',
+    empty: 'Экран сейчас встроенный: шапка, сумма за месяц, остаток, быстрые кнопки и лента, кнопки «Приход» и «Расход».',
+    slot: false,
+  },
+  {
+    key: 'shared_list_top',
+    label: 'Баннеры в «Списке»',
+    title: 'Баннеры над общим списком',
+    hint: 'Показываются в общих кругах над суммой списка. Только баннеры, текст и отступы.',
+    empty: 'Над общим списком сейчас ничего нет.',
+    slot: true,
+  },
+  {
+    key: 'reports_top',
+    label: 'Баннеры в «Отчётах»',
+    title: 'Баннеры в «Отчётах»',
+    hint: 'В отчётах круга и в личных отчётах «Моё». Чтобы показать только в одном месте, отметьте «в «Моё»» или «в общих кругах».',
+    empty: 'В отчётах сейчас ничего нет.',
+    slot: true,
+  },
+];
+
+const TAB_LABELS: Record<string, string> = {
+  list: 'Главная (Обзор / Список)',
+  my: 'Мой список',
+  reports: 'Отчёты',
+  circle: 'Ещё / Круг',
+};
+
 const HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
 
 function luminance(hex: string): number {
@@ -88,7 +122,7 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
         <div>
           <h1>Дизайн приложения</h1>
           <p class="muted">
-            Тема (цвета, шрифт, скругления) и экран «Обзор» в «Моё». Черновик видите только вы; после публикации
+            Тема (цвета, шрифт, скругления), экраны и нижнее меню. Черновик видите только вы; после публикации
             открытые приложения обновятся сразу, остальные — когда их откроют.
           </p>
         </div>
@@ -106,7 +140,8 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
             </h2>
             <div class="segmented">
               <button type="button" [class.on]="tab() === 'theme'" (click)="tab.set('theme')">Тема</button>
-              <button type="button" [class.on]="tab() === 'screen'" (click)="tab.set('screen')">Экран «Обзор» в «Моё»</button>
+              <button type="button" [class.on]="tab() === 'screen'" (click)="tab.set('screen')">Экраны</button>
+              <button type="button" [class.on]="tab() === 'menu'" (click)="tab.set('menu')">Нижнее меню</button>
             </div>
           </div>
           <label class="field">
@@ -131,22 +166,90 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
         </div>
 
         @if (tab() === 'screen') {
-          @if (screen; as sc) {
-            <div class="screenbar">
-              <div class="segmented">
-                <button type="button" [class.on]="mode() === 'light'" (click)="mode.set('light')">Светлая</button>
-                <button type="button" [class.on]="mode() === 'dark'" (click)="mode.set('dark')">Тёмная</button>
-              </div>
-              <button type="button" class="btn ghost" (click)="screen = null">Вернуть встроенный экран</button>
+          <div class="screenbar">
+            <div class="segmented">
+              @for (k of screenKeys; track k.key) {
+                <button type="button" [class.on]="screenKey() === k.key" (click)="screenKey.set(k.key)">{{ k.label }}</button>
+              }
             </div>
-            <app-screen-editor [screen]="sc" [meta]="m" [radius]="radius()" [color]="colorFn" />
+            <div class="segmented">
+              <button type="button" [class.on]="mode() === 'light'" (click)="mode.set('light')">Светлая</button>
+              <button type="button" [class.on]="mode() === 'dark'" (click)="mode.set('dark')">Тёмная</button>
+            </div>
+          </div>
+          <div class="card domains">
+            <label class="field">
+              Разрешённые домены для ссылок, через запятую
+              <input class="input" [(ngModel)]="linkDomains" name="domains" placeholder="например, jupiter.tj" />
+            </label>
+            <small class="muted">Баннер или кнопка могут открыть только сайт с этих доменов (и их поддоменов), по https.</small>
+          </div>
+          @if (screens[screenKey()]; as sc) {
+            <div class="screenbar">
+              <span></span>
+              <button type="button" class="btn ghost" (click)="dropScreen()">{{ screenKey() === 'personal_home' ? 'Вернуть встроенный экран' : 'Убрать баннеры с экрана' }}</button>
+            </div>
+            <app-screen-editor
+              [screen]="sc"
+              [meta]="m"
+              [radius]="radius()"
+              [color]="colorFn"
+              [title]="currentScreen().title"
+              [hint]="currentScreen().hint"
+              [allowedTypes]="currentScreen().slot ? slotTypes : null"
+              [withFab]="!currentScreen().slot"
+              [allowSheets]="!currentScreen().slot"
+            />
           } @else {
             <div class="card">
-              <h2>Экран «Обзор» сейчас встроенный</h2>
-              <p class="muted">Шапка, сумма за месяц, остаток, быстрые кнопки и лента, кнопки «Приход» и «Расход».</p>
-              <button type="button" class="btn primary" (click)="customizeScreen()">Настроить экран</button>
+              <h2>{{ currentScreen().title }}</h2>
+              <p class="muted">{{ currentScreen().empty }}</p>
+              <button type="button" class="btn primary" (click)="customizeScreen()">{{ currentScreen().slot ? 'Добавить баннеры' : 'Настроить экран' }}</button>
             </div>
           }
+        }
+
+        @if (tab() === 'menu') {
+          <div class="row">
+            @for (kind of navKinds; track kind.key) {
+              <div class="card narrow">
+                <h2>{{ kind.title }}</h2>
+                @if (navOf(kind.key); as tabs) {
+                  <ol class="tabs-list">
+                    @for (t of tabs; track $index; let i = $index; let last = $last) {
+                      <li>
+                        <select class="input" [(ngModel)]="t.tab" [name]="kind.key + 'tab' + i">
+                          @for (opt of tabOptions(kind.key); track opt) {
+                            <option [value]="opt">{{ tabLabel(opt) }}</option>
+                          }
+                        </select>
+                        <input class="input" maxlength="16" [(ngModel)]="t.label" [name]="kind.key + 'label' + i" />
+                        <select class="input" [ngModel]="t.icon ?? ''" (ngModelChange)="t.icon = $event || null" [name]="kind.key + 'icon' + i">
+                          <option value="">Своя иконка вкладки</option>
+                          @for (ic of m.icons; track ic) {
+                            <option [value]="ic">{{ iconLabel(ic) }}</option>
+                          }
+                        </select>
+                        <div class="vbtns">
+                          <button type="button" class="btn small ghost" [disabled]="i === 0" (click)="moveTab(tabs, i, -1)" aria-label="Выше">↑</button>
+                          <button type="button" class="btn small ghost" [disabled]="last" (click)="moveTab(tabs, i, 1)" aria-label="Ниже">↓</button>
+                          <button type="button" class="btn small danger" [disabled]="t.tab === 'list' || tabs.length <= 2" (click)="tabs.splice(i, 1)">Убрать</button>
+                        </div>
+                      </li>
+                    }
+                  </ol>
+                  <div class="actions">
+                    <button type="button" class="btn" [disabled]="tabs.length >= tabOptions(kind.key).length" (click)="addTab(kind.key)">Добавить вкладку</button>
+                    <button type="button" class="btn ghost" (click)="setNav(kind.key, null)">Вернуть встроенное меню</button>
+                  </div>
+                  <p class="muted small">Главную вкладку убрать нельзя. Подпись до 16 символов.</p>
+                } @else {
+                  <p class="muted">Сейчас встроенное: {{ defaultLabels(kind.key) }}.</p>
+                  <button type="button" class="btn primary" (click)="setNav(kind.key, defaultsOf(kind.key))">Настроить меню</button>
+                }
+              </div>
+            }
+          </div>
         }
 
         <div class="row">
@@ -274,6 +377,9 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
     .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
     .screenbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
     app-screen-editor { display: block; margin-bottom: 14px; }
+    .domains { margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+    .tabs-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .tabs-list li { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 6px; align-items: center; }
     .editor .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
     .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .radii { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
@@ -318,10 +424,20 @@ export class DesignPage {
   readonly versions = signal<UiVersion[]>([]);
   readonly busy = signal(false);
   readonly mode = signal<Mode>('light');
-  readonly tab = signal<'theme' | 'screen'>('theme');
+  readonly tab = signal<'theme' | 'screen' | 'menu'>('theme');
+  readonly screenKey = signal('personal_home');
+  readonly screenKeys = SCREENS;
+  readonly slotTypes = ['banner', 'text', 'spacer'];
+  readonly navKinds = [
+    { key: 'personal' as const, title: 'Меню в «Моё»' },
+    { key: 'family' as const, title: 'Меню в общих кругах' },
+  ];
 
-  /** The «Обзор» screen being edited; null keeps the app's built-in layout. Edited in place. */
-  screen: UiScreen | null = null;
+  /** Screens being edited, by key; a key not here keeps the app's built-in layout. Edited in place. */
+  screens: Record<string, UiScreen> = {};
+  /** Bottom menu by kind; a kind not set keeps the built-in menu. */
+  nav: UiNav = {};
+  linkDomains = '';
   readonly colorFn = (token: string): string => this.c(token);
 
   /** The draft being edited (null: not saved yet). */
@@ -459,13 +575,68 @@ export class DesignPage {
 
   private body(): UiBody {
     const body: UiBody = { theme: { font: this.font(), radius: this.radius(), colors: this.colors() } };
-    if (this.screen) body.screens = { personal_home: this.screen };
+    if (Object.keys(this.screens).length) body.screens = this.screens;
+    if (this.nav.personal || this.nav.family) body.nav = this.nav;
+    const domains = this.linkDomains
+      .split(/[\s,]+/)
+      .map((d) => d.trim().toLowerCase())
+      .filter(Boolean);
+    if (domains.length) body.link_domains = domains;
     return body;
   }
 
+  currentScreen() {
+    return SCREENS.find((s) => s.key === this.screenKey()) ?? SCREENS[0];
+  }
+
   customizeScreen(): void {
-    const def = this.meta()?.screen_defaults['personal_home'];
-    if (def) this.screen = structuredClone(def);
+    const key = this.screenKey();
+    const def = this.meta()?.screen_defaults[key];
+    this.screens[key] = def ? structuredClone(def) : { blocks: [], fab: [] };
+  }
+
+  dropScreen(): void {
+    delete this.screens[this.screenKey()];
+  }
+
+  navOf(kind: 'personal' | 'family'): UiNavTab[] | null {
+    return this.nav[kind] ?? null;
+  }
+
+  setNav(kind: 'personal' | 'family', tabs: UiNavTab[] | null): void {
+    this.nav = { ...this.nav, [kind]: tabs };
+  }
+
+  defaultsOf(kind: 'personal' | 'family'): UiNavTab[] {
+    return structuredClone(this.meta()?.nav_defaults[kind] ?? []);
+  }
+
+  defaultLabels(kind: 'personal' | 'family'): string {
+    return (this.meta()?.nav_defaults[kind] ?? []).map((t) => `«${t.label}»`).join(', ');
+  }
+
+  tabOptions(kind: 'personal' | 'family'): string[] {
+    return kind === 'personal' ? ['list', 'reports', 'circle'] : ['list', 'my', 'reports', 'circle'];
+  }
+
+  iconLabel(icon: string): string {
+    return ICON_LABELS[icon] ?? icon;
+  }
+
+  tabLabel(tab: string): string {
+    return TAB_LABELS[tab] ?? tab;
+  }
+
+  moveTab(tabs: UiNavTab[], i: number, delta: number): void {
+    const [t] = tabs.splice(i, 1);
+    tabs.splice(i + delta, 0, t);
+  }
+
+  addTab(kind: 'personal' | 'family'): void {
+    const tabs = this.nav[kind];
+    if (!tabs) return;
+    const free = this.tabOptions(kind).find((o) => !tabs.some((t) => t.tab === o));
+    if (free) tabs.push({ tab: free, label: TAB_LABELS[free] ?? free });
   }
 
   private load(body: UiBody | null): void {
@@ -473,8 +644,9 @@ export class DesignPage {
     this.font.set(body?.theme.font ?? 'manrope');
     this.radius.set({ ...(m?.radius_defaults ?? this.radius()), ...(body?.theme.radius ?? {}) });
     this.colors.set({ light: { ...(body?.theme.colors.light ?? {}) }, dark: { ...(body?.theme.colors.dark ?? {}) } });
-    const screen = body?.screens?.['personal_home'];
-    this.screen = screen ? structuredClone(screen) : null;
+    this.screens = structuredClone(body?.screens ?? {});
+    this.nav = structuredClone(body?.nav ?? {});
+    this.linkDomains = (body?.link_domains ?? []).join(', ');
   }
 
   edit(v: UiVersion): void {

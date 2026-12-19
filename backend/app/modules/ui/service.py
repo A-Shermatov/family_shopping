@@ -22,12 +22,16 @@ from app.modules.ui import repository as repo
 from app.modules.ui.schemas import (
     BLOCK_TYPES,
     DEFAULT_COLORS,
+    DEFAULT_NAV,
     DEFAULT_PERSONAL_HOME,
+    NAV_SINCE,
     SCHEMA_VERSION,
     SCREENS_SINCE,
     FontName,
     IconName,
+    OpenUrlAction,
     Route,
+    Screen,
     SheetName,
     ThemeDoc,
     ThemeRadius,
@@ -51,8 +55,8 @@ class _Cached:
         self.loaded_at = time.monotonic()
 
 
-# One cached bundle per kind of app: older apps (schema 1) get the theme only.
-_cache: dict[bool, _Cached] = {}
+# One cached bundle per kind of app: an older app gets only what it understands.
+_cache: dict[int, _Cached] = {}
 
 
 def forget_cache() -> None:
@@ -83,17 +87,33 @@ def _dump(body: UiBody) -> dict[str, Any]:
     return body.model_dump(mode="json", by_alias=True)
 
 
-def _encode(row: dict[str, Any] | None, *, with_screens: bool) -> tuple[bytes, str]:
+def _for_schema_2(screen: Screen) -> Screen:
+    """An app of stage 2 can't open links and doesn't know who a banner is for: leave those out
+    rather than show a banner meant for someone else or a button that does nothing."""
+
+    def old_app_can(block: Any) -> bool:
+        show = getattr(block, "show", None)
+        return not isinstance(getattr(block, "action", None), OpenUrlAction) and not (show and show.uses_conditions)
+
+    return Screen(
+        blocks=[b for b in screen.blocks if old_app_can(b)],
+        fab=[f for f in screen.fab if not isinstance(f.action, OpenUrlAction)],
+    )
+
+
+def _encode(row: dict[str, Any] | None, *, level: int) -> tuple[bytes, str]:
     if row is None:
         result = UiBundle(revision=0, schema_version=SCHEMA_VERSION, theme=ThemeDoc())
     else:
         body = _parse_body(row["body"])
-        result = UiBundle(
-            revision=row["revision"] or 0,
-            schema_version=row["schema_version"],
-            theme=body.theme,
-            screens=dict(body.screens) if with_screens else None,
-        )
+        result = UiBundle(revision=row["revision"] or 0, schema_version=row["schema_version"], theme=body.theme)
+        if level >= NAV_SINCE:
+            result.screens = dict(body.screens)
+            result.nav = body.nav
+            result.link_domains = body.link_domains
+        elif level >= SCREENS_SINCE:
+            home = body.screens.get("personal_home")
+            result.screens = {"personal_home": _for_schema_2(home)} if home else {}
     data = result.model_dump(mode="json", by_alias=True, exclude_none=True)
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
     etag = '"' + hashlib.sha256(raw).hexdigest()[:32] + '"'
@@ -102,14 +122,14 @@ def _encode(row: dict[str, Any] | None, *, with_screens: bool) -> tuple[bytes, s
 
 async def bundle(client_schema: int = 1) -> tuple[bytes, str]:
     """The published bundle for an app that understands ``client_schema``, as JSON bytes and its ETag."""
-    with_screens = client_schema >= SCREENS_SINCE
-    cached = _cache.get(with_screens)
+    level = max(1, min(client_schema, SCHEMA_VERSION))
+    cached = _cache.get(level)
     if cached is not None and time.monotonic() - cached.loaded_at < CACHE_SECONDS:
         return cached.body, cached.etag
     async with db.connection() as conn:
         row = await repo.published(conn)
-    raw, etag = _encode(row, with_screens=with_screens)
-    _cache[with_screens] = _Cached(raw, etag)
+    raw, etag = _encode(row, level=level)
+    _cache[level] = _Cached(raw, etag)
     return raw, etag
 
 
@@ -117,7 +137,7 @@ async def preview_bundle() -> dict[str, Any]:
     """For platform admins: the newest draft as the app would get it (or the published one)."""
     async with db.connection() as conn:
         row = await repo.newest_draft(conn) or await repo.published(conn)
-    raw, _ = _encode(row, with_screens=True)
+    raw, _ = _encode(row, level=SCHEMA_VERSION)
     data = json.loads(raw)
     data["preview"] = True
     return data
@@ -139,6 +159,7 @@ def meta() -> UiMeta:
         tones=list(get_args(Tone)),
         icons=list(get_args(IconName)),
         screen_defaults={"personal_home": DEFAULT_PERSONAL_HOME},
+        nav_defaults=DEFAULT_NAV,
         json_schema=UiBody.model_json_schema(),
     )
 

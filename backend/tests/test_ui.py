@@ -20,7 +20,7 @@ async def test_bundle_without_versions_is_defaults_and_open_without_sign_in(clie
     assert r.status_code == 200
     data = r.json()
     assert data["revision"] == 0
-    assert data["schema"] == 2
+    assert data["schema"] == 3
     assert "screens" not in data  # an app without X-UI-Schema gets the theme only
     assert data["theme"]["font"] == "manrope"
     assert data["theme"]["colors"] == {"light": {}, "dark": {}}
@@ -307,3 +307,201 @@ async def test_open_apps_hear_about_a_new_design_at_once(make_user):
     finally:
         hub.remove(admin_conn)
         hub.remove(user_conn)
+
+
+STAGE4 = {
+    "link_domains": ["jupiter.tj"],
+    "nav": {
+        "personal": [
+            {"tab": "list", "label": "Главная", "icon": "home"},
+            {"tab": "reports", "label": "Итоги", "icon": "chart"},
+        ],
+        "family": [
+            {"tab": "list", "label": "Покупки", "icon": "list"},
+            {"tab": "circle", "label": "Семья", "icon": "group"},
+            {"tab": "reports", "label": "Отчёты"},
+        ],
+    },
+    "screens": {
+        "personal_home": {
+            "blocks": [
+                {"id": "header", "type": "circle_header"},
+                {
+                    "id": "site",
+                    "type": "banner",
+                    "props": {"title": "Наш сайт"},
+                    "action": {"type": "open_url", "url": "https://www.jupiter.tj/news"},
+                },
+                {
+                    "id": "welcome",
+                    "type": "banner",
+                    "props": {"title": "Добро пожаловать"},
+                    "show": {"new_users_days": 7},
+                },
+                {"id": "feed", "type": "feed"},
+            ],
+            "fab": [{"label": "Расход", "action": {"type": "sheet", "name": "quick_expense"}}],
+        },
+        "shared_list_top": {
+            "blocks": [
+                {
+                    "id": "owners",
+                    "type": "banner",
+                    "props": {"title": "Проверьте заявки на вступление"},
+                    "action": {"type": "navigate", "route": "/circle"},
+                    "show": {"roles": ["owner", "admin"]},
+                }
+            ]
+        },
+        "reports_top": {
+            "blocks": [{"id": "tip", "type": "text", "props": {"text": "Совет: смотрите отчёт за неделю"}}]
+        },
+    },
+}
+
+
+async def test_stage4_bundle_and_older_apps(make_user, client):
+    admin = await _admin(make_user)
+    r = await admin.post("/platform-admin/ui/versions", json={"body": STAGE4})
+    assert r.status_code == 201, r.text
+    await admin.post(f"/platform-admin/ui/versions/{r.json()['id']}/publish")
+
+    new = (await client.get("/ui/bundle", headers={"X-UI-Schema": "3"})).json()
+    assert new["link_domains"] == ["jupiter.tj"]
+    assert [t["tab"] for t in new["nav"]["family"]] == ["list", "circle", "reports"]
+    assert set(new["screens"]) == {"personal_home", "shared_list_top", "reports_top"}
+    assert new["screens"]["shared_list_top"]["blocks"][0]["show"]["roles"] == ["owner", "admin"]
+
+    # A stage-2 app: no menu, no other screens, and no banner it would show to the wrong people
+    # or whose link it couldn't open.
+    old = (await client.get("/ui/bundle", headers={"X-UI-Schema": "2"})).json()
+    assert "nav" not in old
+    assert "link_domains" not in old
+    assert list(old["screens"]) == ["personal_home"]
+    assert [b["id"] for b in old["screens"]["personal_home"]["blocks"]] == ["header", "feed"]
+
+    oldest = (await client.get("/ui/bundle")).json()
+    assert "screens" not in oldest
+
+
+async def test_stage4_bad_values_are_refused(make_user):
+    admin = await _admin(make_user)
+
+    def tabs(*keys):
+        return [{"tab": k, "label": k} for k in keys]
+
+    bad = [
+        # a link to a domain that isn't allowed, or not https
+        {
+            "screens": {
+                "reports_top": {
+                    "blocks": [
+                        {
+                            "id": "x",
+                            "type": "banner",
+                            "props": {"title": "x"},
+                            "action": {"type": "open_url", "url": "https://evil.example/"},
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "link_domains": ["jupiter.tj"],
+            "screens": {
+                "reports_top": {
+                    "blocks": [
+                        {
+                            "id": "x",
+                            "type": "banner",
+                            "props": {"title": "x"},
+                            "action": {"type": "open_url", "url": "http://jupiter.tj/"},
+                        }
+                    ]
+                }
+            },
+        },
+        {
+            "link_domains": ["jupiter.tj"],
+            "screens": {
+                "reports_top": {
+                    "blocks": [
+                        {
+                            "id": "x",
+                            "type": "banner",
+                            "props": {"title": "x"},
+                            "action": {"type": "open_url", "url": "https://notjupiter.tj/"},
+                        }
+                    ]
+                }
+            },
+        },
+        {"link_domains": ["not a domain"]},
+        # only banners, text and spacers on the other screens, and no buttons there
+        {"screens": {"shared_list_top": {"blocks": [{"id": "f", "type": "feed"}]}}},
+        {
+            "screens": {
+                "reports_top": {"blocks": [], "fab": [{"label": "x", "action": {"type": "sheet", "name": "income"}}]}
+            }
+        },
+        # menu: home tab required, no repeats, no «Мой список» in «Моё», 2–4 tabs
+        {"nav": {"family": tabs("my", "reports")}},
+        {"nav": {"family": tabs("list", "list")}},
+        {"nav": {"personal": tabs("list", "my")}},
+        {"nav": {"family": tabs("list")}},
+        {"nav": {"family": [{"tab": "list", "label": "x" * 17}, {"tab": "my", "label": "y"}]}},
+        {
+            "screens": {
+                "reports_top": {
+                    "blocks": [
+                        {
+                            "id": "x",
+                            "type": "banner",
+                            "props": {"title": "x"},
+                            "action": {"type": "sheet", "name": "income"},
+                        }
+                    ]
+                }
+            }
+        },
+        # show conditions
+        {
+            "screens": {
+                "reports_top": {
+                    "blocks": [{"id": "x", "type": "text", "props": {"text": "x"}, "show": {"roles": ["boss"]}}]
+                }
+            }
+        },
+        {
+            "screens": {
+                "reports_top": {
+                    "blocks": [{"id": "x", "type": "text", "props": {"text": "x"}, "show": {"new_users_days": 0}}]
+                }
+            }
+        },
+    ]
+    for body in bad:
+        r = await admin.post("/platform-admin/ui/versions", json={"body": body})
+        assert r.status_code == 422, body
+
+    # A subdomain of an allowed domain is fine.
+    ok = {
+        "link_domains": ["jupiter.tj"],
+        "screens": {
+            "reports_top": {
+                "blocks": [
+                    {
+                        "id": "x",
+                        "type": "banner",
+                        "props": {"title": "x"},
+                        "action": {"type": "open_url", "url": "https://shop.jupiter.tj/a?b=1"},
+                    }
+                ]
+            }
+        },
+    }
+    r = await admin.post("/platform-admin/ui/versions", json={"body": ok})
+    assert r.status_code == 201, r.text
+
+    meta = (await admin.get("/platform-admin/ui/meta")).json()
+    assert [t["tab"] for t in meta["nav_defaults"]["family"]] == ["list", "my", "reports", "circle"]

@@ -4,8 +4,33 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/offline.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/ui_remote/ui_bundle.dart';
+import '../../core/ui_remote/ui_screen.dart';
 import '../circles/circles_data.dart';
 import '../items/items_data.dart';
+
+const _personalTabs = [
+  (0, Icons.home_outlined, 'Обзор'),
+  (2, Icons.bar_chart_rounded, 'Отчёты'),
+  (3, Icons.more_horiz_rounded, 'Ещё'),
+];
+
+const _familyTabs = [
+  (0, Icons.format_list_bulleted_rounded, 'Список'),
+  (1, Icons.shopping_bag_outlined, 'Мой список'),
+  (2, Icons.bar_chart_rounded, 'Отчёты'),
+  (3, Icons.group_outlined, 'Круг'),
+];
+
+/// Server tab keys → branches of the router's StatefulShellRoute.
+const _branches = {'list': 0, 'my': 1, 'reports': 2, 'circle': 3};
+
+const _defaultIcons = {
+  'list': Icons.format_list_bulleted_rounded,
+  'my': Icons.shopping_bag_outlined,
+  'reports': Icons.bar_chart_rounded,
+  'circle': Icons.group_outlined,
+};
 
 /// Tabs with the floating bottom bar from the mockup.
 class HomeShell extends ConsumerWidget {
@@ -21,20 +46,16 @@ class HomeShell extends ConsumerWidget {
     final online = ref.watch(onlineProvider);
     final pending = ref.watch(pendingItemsProvider).fold<int>(0, (n, p) => n + p.items.length);
     final personal = circle?.isPersonal ?? false;
-    // (branch, icon, label): «Моё» has no shopping lists.
-    final tabs = personal
-        ? const [
-            (0, Icons.home_outlined, 'Обзор'),
-            (2, Icons.bar_chart_rounded, 'Отчёты'),
-            (3, Icons.more_horiz_rounded, 'Ещё'),
-          ]
-        : const [
-            (0, Icons.format_list_bulleted_rounded, 'Список'),
-            (1, Icons.shopping_bag_outlined, 'Мой список'),
-            (2, Icons.bar_chart_rounded, 'Отчёты'),
-            (3, Icons.group_outlined, 'Круг'),
+    // (branch, icon, label): «Моё» has no shopping lists. The server may rename, reorder or
+    // hide tabs (admin panel → «Дизайн» → «Меню»); otherwise the built-in menu.
+    final serverTabs = ref.watch(uiBundleProvider.select((b) => b.nav[personal ? 'personal' : 'family']));
+    final tabs = serverTabs == null
+        ? (personal ? _personalTabs : _familyTabs)
+        : [
+            for (final t in serverTabs)
+              (_branches[t.tab]!, uiIcon(t.icon) ?? _defaultIcons[t.tab]!, t.label),
           ];
-    if (personal && shell.currentIndex == 1) {
+    if (!tabs.any((t) => t.$1 == shell.currentIndex)) {
       WidgetsBinding.instance.addPostFrameCallback((_) => shell.goBranch(0));
     }
     return Scaffold(
