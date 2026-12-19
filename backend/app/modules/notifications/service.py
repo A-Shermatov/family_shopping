@@ -7,14 +7,17 @@ The worker (``python -m app.worker``) delivers them.
 
 import json
 import logging
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import aiomysql
 
 from app.core import events
 from app.core.config import get_settings
 from app.core.db import db
+from app.core.security import utcnow
 from app.modules.circles import service as circles_service
 from app.modules.expenses import service as expenses_service
 from app.modules.items import service as items_service
@@ -26,6 +29,13 @@ log = logging.getLogger("app.notifications")
 
 MAX_ATTEMPTS = 6
 LEASE_SECONDS = 120
+
+# New items in the shared list: wait a minute so that several additions by one
+# person arrive as one push; at night (if the person keeps «Тихие часы» on) wait until morning.
+NEW_ITEMS_DELAY = timedelta(seconds=60)
+QUIET_FROM = time(23, 0)
+QUIET_UNTIL = time(7, 0)
+MAX_ITEM_IDS = 50
 
 
 # --- devices -----------------------------------------------------------------
@@ -90,14 +100,92 @@ def _titles(items: list[dict[str, Any]], limit: int = 4) -> str:
 # --- event handlers ----------------------------------------------------------
 
 
+def _item_label(item: dict[str, Any]) -> str:
+    """«Молоко 2 л», «Яйца 10 шт», «Хлеб»."""
+    label = item["title"]
+    qty = item.get("quantity")
+    if qty is not None:
+        text = f"{Decimal(qty).normalize():f}"
+        if text != "1" or item.get("unit"):
+            label += f" {text}"
+    if item.get("unit"):
+        label += f" {item['unit']}"
+    return label
+
+
+def _labels(items: list[dict[str, Any]], limit: int = 4) -> str:
+    names = [_item_label(i) for i in items[:limit]]
+    rest = len(items) - limit
+    return ", ".join(names) + (f" и ещё {rest}" if rest > 0 else "")
+
+
+def _send_at(now: datetime, quiet: bool) -> datetime:
+    """When a new-items push should go out (naive UTC): in a minute, or at 07:00 if that falls in quiet hours."""
+    at = now + NEW_ITEMS_DELAY
+    if not quiet:
+        return at
+    tz = ZoneInfo(get_settings().app_timezone)
+    local = at.replace(tzinfo=UTC).astimezone(tz)
+    if local.time() >= QUIET_FROM or local.time() < QUIET_UNTIL:
+        morning = local.date() if local.time() < QUIET_UNTIL else local.date() + timedelta(days=1)
+        at = datetime.combine(morning, QUIET_UNTIL, tzinfo=tz).astimezone(UTC).replace(tzinfo=None)
+    return at
+
+
+async def _queue_new_items(
+    conn: aiomysql.Connection, circle: dict[str, Any], items: list[dict[str, Any]], *, actor_id: int, recurring: bool
+) -> None:
+    """«Мама добавил(а): Молоко 2 л, Хлеб» to everyone else in the circle, merged per author while still queued."""
+    if circle["kind"] == "personal":
+        return
+    others = sorted(set(await circles_service.active_member_ids(conn, circle["id"])) - {actor_id})
+    recipients = await users_service.recipients_with_flag(conn, others, "new_items")
+    if not recipients:
+        return
+    quiet = set(await users_service.recipients_with_flag(conn, recipients, "quiet_hours"))
+    key = f"items_added:{circle['id']}:{'auto' if recurring else actor_id}"
+    now = utcnow()
+    new_ids = [i["id"] for i in items]
+    for uid in recipients:
+        pending = await repo.pending_collapsed(conn, uid, key)
+        ids = new_ids
+        if pending is not None:
+            raw = pending["data_json"]
+            old = json.loads(raw) if isinstance(raw, str | bytes) else (raw or {})
+            ids = [*[int(i) for i in old.get("item_ids", [])], *new_ids][-MAX_ITEM_IDS:]
+        shown = await items_service.get_items_by_ids(conn, ids) if pending is not None else items
+        if recurring:
+            body = "По расписанию: " + _labels(shown)
+        else:
+            body = f"{await users_service.display_name(conn, uid, actor_id)} добавил(а): " + _labels(shown)
+        data = {"type": "items_added", "circle_id": circle["id"], "item_ids": ids}
+        if pending is not None:
+            await repo.update_pending(conn, pending["id"], circle["name"], body, data)
+        else:
+            await repo.enqueue_collapsible(
+                conn, uid, "items_added", circle["name"], body, data, key, _send_at(now, uid in quiet)
+            )
+
+
 @events.subscribe(events.ITEMS_CREATED)
 async def _on_items_created(
-    conn: aiomysql.Connection, *, circle_id: int, item_ids: list[int], user_id: int, urgent: bool
+    conn: aiomysql.Connection,
+    *,
+    circle_id: int,
+    item_ids: list[int],
+    user_id: int,
+    urgent: bool,
+    recurring: bool = False,
 ) -> None:
-    if not urgent:
-        return
     circle = await circles_service.get_circle(conn, circle_id)
-    items = [i for i in await items_service.get_items_by_ids(conn, item_ids) if i["is_urgent"]]
+    if circle is None:
+        return
+    created = await items_service.get_items_by_ids(conn, item_ids)
+    # An urgent item gets the loud «Срочно» push below, never a second, ordinary one.
+    plain = [i for i in created if not i["is_urgent"]]
+    if plain:
+        await _queue_new_items(conn, circle, plain, actor_id=user_id, recurring=recurring)
+    items = [i for i in created if i["is_urgent"]] if urgent else []
     if not items:
         return
     await _notify_each(
@@ -254,7 +342,7 @@ async def deliver_batch(sender: PushSender) -> int:
         retry_error: str | None = None
         invalid: list[str] = []
         for token in user_tokens:
-            result = await sender.send(token, row["title"], row["body"], payload)
+            result = await sender.send(token, row["title"], row["body"], payload, tag=row.get("collapse_key"))
             if result.outcome == "ok":
                 delivered = True
             elif result.outcome == "invalid_token":

@@ -62,7 +62,7 @@ class _FamilyAppState extends ConsumerState<FamilyApp> {
     switch (target.type) {
       case 'join_request':
         router.push('/circle/requests');
-      case 'items_taken' || 'items_bought' || 'item_urgent' || 'join_decided':
+      case 'items_taken' || 'items_bought' || 'item_urgent' || 'items_added' || 'join_decided':
         router.go('/list');
     }
   }

@@ -58,6 +58,8 @@ class PushService {
 
     FirebaseMessaging.onMessage.listen((message) {
       foreground.add(null);
+      // New items while the app is open: the list itself updates, a banner would only repeat it.
+      if (message.data['type'] == 'items_added') return;
       final n = message.notification;
       if (n != null) showMessage([n.title, n.body].whereType<String>().join(': '));
     });

@@ -156,10 +156,12 @@ class SettingsScreen extends ConsumerWidget {
               child: Column(
                 children: [
                   for (final (key, title, sub) in const [
+                    ('new_items', 'Новые товары в круге', 'Когда кто-то добавил в общий список'),
                     ('urgent_items', 'Срочные заявки', 'Когда кто-то добавил срочное'),
                     ('items_taken', 'Мои заявки взяли', 'Кто взял в работу'),
                     ('items_bought', 'Мои заявки купили', 'Когда покупка оформлена'),
                     ('join_requests', 'Заявки на вступление', 'Для владельца и администраторов'),
+                    ('quiet_hours', 'Тихие часы', 'С 23:00 до 07:00 новые товары придут утром, срочные сразу'),
                   ])
                     SwitchListTile(
                       value: s[key] ?? true,

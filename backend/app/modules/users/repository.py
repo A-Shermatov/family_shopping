@@ -114,7 +114,15 @@ async def delete_alias(conn: aiomysql.Connection, owner_id: int, target_id: int)
 
 # --- notification settings ---------------------------------------------------
 
-NOTIFICATION_FLAGS = ("urgent_items", "items_taken", "items_bought", "join_requests", "weekly_report")
+NOTIFICATION_FLAGS = (
+    "urgent_items",
+    "new_items",
+    "items_taken",
+    "items_bought",
+    "join_requests",
+    "weekly_report",
+    "quiet_hours",
+)
 
 
 async def get_notification_settings(conn: aiomysql.Connection, user_id: int) -> dict[str, Any]:

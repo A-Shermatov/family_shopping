@@ -21,14 +21,16 @@ class PushResult:
 
 
 class PushSender(Protocol):
-    async def send(self, token: str, title: str, body: str, data: dict[str, str]) -> PushResult: ...
+    async def send(
+        self, token: str, title: str, body: str, data: dict[str, str], tag: str | None = None
+    ) -> PushResult: ...
 
     async def close(self) -> None: ...
 
 
 class LogPushSender:
-    async def send(self, token: str, title: str, body: str, data: dict[str, str]) -> PushResult:
-        log.info("PUSH -> %s…: %s | %s | %s", token[:12], title, body, data)
+    async def send(self, token: str, title: str, body: str, data: dict[str, str], tag: str | None = None) -> PushResult:
+        log.info("PUSH -> %s…: %s | %s | %s%s", token[:12], title, body, data, f" (tag {tag})" if tag else "")
         return PushResult("ok")
 
     async def close(self) -> None:
@@ -54,14 +56,21 @@ class FcmPushSender:
                 await asyncio.to_thread(self._credentials.refresh, Request())
             return self._credentials.token
 
-    async def send(self, token: str, title: str, body: str, data: dict[str, str]) -> PushResult:
+    async def send(self, token: str, title: str, body: str, data: dict[str, str], tag: str | None = None) -> PushResult:
+        android_notification: dict[str, str] = {"channel_id": "default"}
+        if tag:
+            # A newer push with the same tag replaces the older one in the notification shade.
+            android_notification["tag"] = tag
         message = {
             "message": {
                 "token": token,
                 "notification": {"title": title, "body": body},
                 "data": data,
-                "android": {"priority": "high", "notification": {"channel_id": "default"}},
-                "apns": {"payload": {"aps": {"sound": "default"}}},
+                "android": {"priority": "high", "notification": android_notification},
+                "apns": {
+                    "payload": {"aps": {"sound": "default"}},
+                    **({"headers": {"apns-collapse-id": tag[:64]}} if tag else {}),
+                },
             }
         }
         try:
