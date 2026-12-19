@@ -275,3 +275,35 @@ async def test_built_in_screen_round_trips_through_a_draft(make_user):
         "quick",
         "feed",
     ]
+
+
+async def test_open_apps_hear_about_a_new_design_at_once(make_user):
+    from app.modules.realtime.hub import Connection, hub
+    from tests.test_realtime import FakeSocket
+
+    admin = await _admin(make_user)
+    user = await make_user()
+    admin_conn = Connection(FakeSocket(), admin.id, set(), is_admin=True)
+    user_conn = Connection(FakeSocket(), user.id, set())
+    hub.add(admin_conn)
+    hub.add(user_conn)
+    try:
+
+        def ui_messages(conn):
+            return [m for m in conn.ws.sent if m.get("type") == "ui"]
+
+        r = await admin.post("/platform-admin/ui/versions", json={"body": {"theme": THEME}})
+        version_id = r.json()["id"]
+        # A saved draft: only admins (who may preview it) are told.
+        assert ui_messages(admin_conn) == [{"type": "ui", "draft": True}]
+        assert ui_messages(user_conn) == []
+
+        await admin.put(f"/platform-admin/ui/versions/{version_id}", json={"body": {"theme": {"font": "rubik"}}})
+        assert len(ui_messages(admin_conn)) == 2
+
+        await admin.post(f"/platform-admin/ui/versions/{version_id}/publish")
+        assert ui_messages(user_conn) == [{"type": "ui", "revision": 1}]
+        assert ui_messages(admin_conn)[-1] == {"type": "ui", "revision": 1}
+    finally:
+        hub.remove(admin_conn)
+        hub.remove(user_conn)

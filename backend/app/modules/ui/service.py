@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from app.core.db import db
 from app.core.errors import Conflict, NotFound
+from app.modules.realtime.hub import hub
 from app.modules.ui import repository as repo
 from app.modules.ui.schemas import (
     BLOCK_TYPES,
@@ -56,6 +57,17 @@ _cache: dict[bool, _Cached] = {}
 
 def forget_cache() -> None:
     _cache.clear()
+
+
+async def announce_published(revision: int) -> None:
+    """Tell every open app at once; phones in the background check when they come back."""
+    forget_cache()
+    await hub.broadcast({"type": "ui", "revision": revision})
+
+
+async def announce_draft() -> None:
+    """Admins who preview drafts on their phone see the change right away."""
+    await hub.broadcast({"type": "ui", "draft": True}, admins_only=True)
 
 
 def _parse_body(raw: Any) -> UiBody:

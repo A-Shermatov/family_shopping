@@ -22,6 +22,8 @@ async def updates(ws: WebSocket) -> None:
        (not in the URL, so it never lands in proxy logs).
     2. Receive ``{"type": "ready"}``, then ``{"type": "changed", "circle_ids": [5], "circles": false}``
        whenever something changes (``circles: true`` — your list of circles changed). Reload what you show.
+       ``{"type": "ui", "revision": 7}`` — a new design was published: fetch GET /ui/bundle again.
+       Platform admins also get ``{"type": "ui", "draft": true}`` when a design draft is saved.
     3. Closed with code 4401 when the token is invalid or expired: refresh it and reconnect.
     """
     await ws.accept()
@@ -35,7 +37,7 @@ async def updates(ws: WebSocket) -> None:
             await ws.close(code=4401)
         return
 
-    conn = Connection(ws, user.id, await my_circle_ids(user.id))
+    conn = Connection(ws, user.id, await my_circle_ids(user.id), is_admin=user.is_platform_admin)
     hub.add(conn)
     log.info("Live updates: user %s connected, circles %s (%s online)", user.id, sorted(conn.circle_ids), hub.size)
     try:
