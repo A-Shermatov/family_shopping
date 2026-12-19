@@ -19,11 +19,18 @@ from app.core.db import db
 from app.core.errors import Conflict, NotFound
 from app.modules.ui import repository as repo
 from app.modules.ui.schemas import (
+    BLOCK_TYPES,
     DEFAULT_COLORS,
+    DEFAULT_PERSONAL_HOME,
     SCHEMA_VERSION,
+    SCREENS_SINCE,
     FontName,
+    IconName,
+    Route,
+    SheetName,
     ThemeDoc,
     ThemeRadius,
+    Tone,
     UiBody,
     UiBundle,
     UiMeta,
@@ -43,12 +50,12 @@ class _Cached:
         self.loaded_at = time.monotonic()
 
 
-_cache: _Cached | None = None
+# One cached bundle per kind of app: older apps (schema 1) get the theme only.
+_cache: dict[bool, _Cached] = {}
 
 
 def forget_cache() -> None:
-    global _cache
-    _cache = None
+    _cache.clear()
 
 
 def _parse_body(raw: Any) -> UiBody:
@@ -60,24 +67,48 @@ def _parse_body(raw: Any) -> UiBody:
         return UiBody()
 
 
-async def bundle() -> tuple[bytes, str]:
-    """The published bundle as JSON bytes and its ETag."""
-    global _cache
-    cached = _cache
-    if cached is not None and time.monotonic() - cached.loaded_at < CACHE_SECONDS:
-        return cached.body, cached.etag
-    async with db.connection() as conn:
-        row = await repo.published(conn)
+def _dump(body: UiBody) -> dict[str, Any]:
+    return body.model_dump(mode="json", by_alias=True)
+
+
+def _encode(row: dict[str, Any] | None, *, with_screens: bool) -> tuple[bytes, str]:
     if row is None:
         result = UiBundle(revision=0, schema_version=SCHEMA_VERSION, theme=ThemeDoc())
     else:
         body = _parse_body(row["body"])
-        result = UiBundle(revision=row["revision"], schema_version=row["schema_version"], theme=body.theme)
-    data = json.dumps(result.model_dump(mode="json", by_alias=True), ensure_ascii=False, separators=(",", ":"))
-    raw = data.encode()
+        result = UiBundle(
+            revision=row["revision"] or 0,
+            schema_version=row["schema_version"],
+            theme=body.theme,
+            screens=dict(body.screens) if with_screens else None,
+        )
+    data = result.model_dump(mode="json", by_alias=True, exclude_none=True)
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
     etag = '"' + hashlib.sha256(raw).hexdigest()[:32] + '"'
-    _cache = _Cached(raw, etag)
     return raw, etag
+
+
+async def bundle(client_schema: int = 1) -> tuple[bytes, str]:
+    """The published bundle for an app that understands ``client_schema``, as JSON bytes and its ETag."""
+    with_screens = client_schema >= SCREENS_SINCE
+    cached = _cache.get(with_screens)
+    if cached is not None and time.monotonic() - cached.loaded_at < CACHE_SECONDS:
+        return cached.body, cached.etag
+    async with db.connection() as conn:
+        row = await repo.published(conn)
+    raw, etag = _encode(row, with_screens=with_screens)
+    _cache[with_screens] = _Cached(raw, etag)
+    return raw, etag
+
+
+async def preview_bundle() -> dict[str, Any]:
+    """For platform admins: the newest draft as the app would get it (or the published one)."""
+    async with db.connection() as conn:
+        row = await repo.newest_draft(conn) or await repo.published(conn)
+    raw, _ = _encode(row, with_screens=True)
+    data = json.loads(raw)
+    data["preview"] = True
+    return data
 
 
 # --- admin (called by platform_admin inside its transaction, which writes the audit) ----
@@ -90,6 +121,12 @@ def meta() -> UiMeta:
         color_tokens=list(DEFAULT_COLORS["light"]),
         defaults=DEFAULT_COLORS,
         radius_defaults=ThemeRadius(),
+        block_types=BLOCK_TYPES,
+        routes=list(get_args(Route)),
+        sheets=list(get_args(SheetName)),
+        tones=list(get_args(Tone)),
+        icons=list(get_args(IconName)),
+        screen_defaults={"personal_home": DEFAULT_PERSONAL_HOME},
         json_schema=UiBody.model_json_schema(),
     )
 
@@ -110,9 +147,7 @@ async def get_version(conn: aiomysql.Connection, version_id: int) -> UiVersionOu
 
 
 async def create_draft(conn: aiomysql.Connection, body: UiBody, note: str | None, user_id: int) -> int:
-    return await repo.create(
-        conn, body=body.model_dump(mode="json"), schema_version=SCHEMA_VERSION, note=note, user_id=user_id
-    )
+    return await repo.create(conn, body=_dump(body), schema_version=SCHEMA_VERSION, note=note, user_id=user_id)
 
 
 async def update_draft(conn: aiomysql.Connection, version_id: int, body: UiBody, note: str | None) -> None:
@@ -121,9 +156,7 @@ async def update_draft(conn: aiomysql.Connection, version_id: int, body: UiBody,
         raise NotFound("Версия не найдена", "ui_version_not_found")
     if row["status"] != "draft":
         raise Conflict("Опубликованную версию менять нельзя, создайте черновик", "ui_version_not_draft")
-    await repo.update_draft(
-        conn, version_id, body=body.model_dump(mode="json"), schema_version=SCHEMA_VERSION, note=note
-    )
+    await repo.update_draft(conn, version_id, body=_dump(body), schema_version=SCHEMA_VERSION, note=note)
 
 
 async def delete_draft(conn: aiomysql.Connection, version_id: int) -> None:
@@ -151,7 +184,7 @@ async def publish(conn: aiomysql.Connection, version_id: int, user_id: int) -> t
     if rollback:
         note = f"Откат к версии {row['revision']}"
         version_id = await repo.create(
-            conn, body=body.model_dump(mode="json"), schema_version=row["schema_version"], note=note, user_id=user_id
+            conn, body=_dump(body), schema_version=row["schema_version"], note=note, user_id=user_id
         )
     await repo.archive_published(conn)
     await repo.publish(conn, version_id, revision=revision, user_id=user_id)

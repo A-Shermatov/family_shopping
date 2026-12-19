@@ -33,9 +33,13 @@ function params(query: Query): HttpParams {
 /** Human-readable message from an API error (`{"error": {"code", "message"}}`). */
 export function errorMessage(err: unknown): string {
   if (err instanceof HttpErrorResponse) {
-    const body = err.error as { error?: { message?: string }; detail?: { msg?: string }[] } | null;
+    const body = err.error as { error?: { message?: string }; detail?: { msg?: string; loc?: (string | number)[] }[] } | null;
     if (body?.error?.message) return body.error.message;
-    if (Array.isArray(body?.detail) && body.detail[0]?.msg) return body.detail[0].msg;
+    if (Array.isArray(body?.detail) && body.detail[0]?.msg) {
+      // Validation errors: say where, e.g. "body.screens.personal_home.blocks.2.props.title".
+      const where = (body.detail[0].loc ?? []).slice(1).join('.');
+      return where ? `${body.detail[0].msg} (${where})` : body.detail[0].msg;
+    }
     if (err.status === 0) return 'Нет связи с сервером';
     return `Ошибка сервера (${err.status})`;
   }

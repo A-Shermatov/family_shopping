@@ -145,8 +145,31 @@ export interface ThemeDoc {
   colors: { light: Record<string, string>; dark: Record<string, string> };
 }
 
+export type UiAction = { type: 'navigate'; route: string } | { type: 'sheet'; name: string };
+
+export interface UiBlock {
+  id: string;
+  type: string;
+  props?: Record<string, unknown>;
+  action?: UiAction | null;
+  show?: { from?: string | null; to?: string | null } | null;
+}
+
+export interface UiFab {
+  label: string;
+  icon?: string | null;
+  style?: 'primary' | 'secondary';
+  action: UiAction;
+}
+
+export interface UiScreen {
+  blocks: UiBlock[];
+  fab: UiFab[];
+}
+
 export interface UiBody {
   theme: ThemeDoc;
+  screens?: Record<string, UiScreen>;
 }
 
 export interface UiVersion {
@@ -169,5 +192,11 @@ export interface UiMeta {
   color_tokens: string[];
   defaults: { light: Record<string, string>; dark: Record<string, string> };
   radius_defaults: ThemeRadius;
+  block_types: string[];
+  routes: string[];
+  sheets: string[];
+  tones: string[];
+  icons: string[];
+  screen_defaults: Record<string, UiScreen>;
   json_schema: unknown;
 }

@@ -217,6 +217,12 @@ async def ui_meta(_: Admin) -> UiMeta:
     return service.ui_meta()
 
 
+@router.get("/ui/preview-bundle")
+async def ui_preview_bundle(_: Admin) -> dict[str, Any]:
+    """The newest draft as the app would get it, for checking it on the admin's own phone."""
+    return await service.ui_preview_bundle()
+
+
 @router.get("/ui/versions", response_model=list[UiVersionOut])
 async def ui_versions(_: Admin) -> list[UiVersionOut]:
     return await service.ui_versions()
