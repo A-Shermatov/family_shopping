@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../ui_remote/theme_tokens.dart';
+
 /// Colours from the design mockup. Read them with `context.colors`.
 @immutable
 class AppColors extends ThemeExtension<AppColors> {
@@ -87,6 +89,36 @@ class AppColors extends ThemeExtension<AppColors> {
     shadow: Color(0x73000000),
   );
 
+  /// These colours with the ones the server changed (by token name, see ThemeTokens).
+  AppColors withTokens(Map<String, Color> t) {
+    if (t.isEmpty) return this;
+    return AppColors(
+      bg: t['bg'] ?? bg,
+      card: t['card'] ?? card,
+      sunk: t['sunk'] ?? sunk,
+      line: t['line'] ?? line,
+      text: t['text'] ?? text,
+      muted: t['muted'] ?? muted,
+      acc: t['acc'] ?? acc,
+      accFg: t['accFg'] ?? accFg,
+      accSoft: t['accSoft'] ?? accSoft,
+      accInk: t['accInk'] ?? accInk,
+      warn: t['warn'] ?? warn,
+      warnInk: t['warnInk'] ?? warnInk,
+      warnDot: t['warnDot'] ?? warnDot,
+      carry: t['carry'] ?? carry,
+      carryInk: t['carryInk'] ?? carryInk,
+      danger: t['danger'] ?? danger,
+      dangerSoft: t['dangerSoft'] ?? dangerSoft,
+      hero: t['hero'] ?? hero,
+      heroFg: t['heroFg'] ?? heroFg,
+      heroMuted: t['heroMuted'] ?? heroMuted,
+      heroChip: t['heroChip'] ?? heroChip,
+      scrim: t['scrim'] ?? scrim,
+      shadow: t['shadow'] ?? shadow,
+    );
+  }
+
   @override
   AppColors copyWith() => this;
 
@@ -122,8 +154,34 @@ class AppColors extends ThemeExtension<AppColors> {
   }
 }
 
+/// Corner radii set from the server (admin panel → «Дизайн»). Read them with `context.shape`.
+@immutable
+class AppShape extends ThemeExtension<AppShape> {
+  const AppShape({this.card = 20, this.field = 14, this.button = 18, this.sheet = 30});
+
+  final double card, field, button, sheet;
+
+  factory AppShape.fromRadii(ThemeRadii r) => AppShape(card: r.card, field: r.field, button: r.button, sheet: r.sheet);
+
+  @override
+  AppShape copyWith() => this;
+
+  @override
+  AppShape lerp(ThemeExtension<AppShape>? other, double t) {
+    if (other is! AppShape) return this;
+    double l(double a, double b) => a + (b - a) * t;
+    return AppShape(
+      card: l(card, other.card),
+      field: l(field, other.field),
+      button: l(button, other.button),
+      sheet: l(sheet, other.sheet),
+    );
+  }
+}
+
 extension AppColorsX on BuildContext {
   AppColors get colors => Theme.of(this).extension<AppColors>()!;
+  AppShape get shape => Theme.of(this).extension<AppShape>() ?? const AppShape();
 }
 
 /// Category colours (background, foreground) by the category `icon` key from the API.
@@ -241,8 +299,11 @@ IconData categoryIcon(String? icon, {bool service = false}) {
   }
 }
 
-ThemeData buildTheme(Brightness brightness) {
-  final c = brightness == Brightness.dark ? AppColors.dark : AppColors.light;
+/// The app's theme: built-in colours and shape, with whatever the server changed in [tokens].
+ThemeData buildTheme(Brightness brightness, [ThemeTokens tokens = ThemeTokens.builtIn]) {
+  final dark = brightness == Brightness.dark;
+  final c = (dark ? AppColors.dark : AppColors.light).withTokens(dark ? tokens.dark : tokens.light);
+  final shape = AppShape.fromRadii(tokens.radii);
   final base = ThemeData(
     useMaterial3: true,
     brightness: brightness,
@@ -256,10 +317,10 @@ ThemeData buildTheme(Brightness brightness) {
       error: c.danger,
     ),
     scaffoldBackgroundColor: c.bg,
-    extensions: [c],
+    extensions: [c, shape],
   );
-  final text = GoogleFonts.manropeTextTheme(base.textTheme).apply(bodyColor: c.text, displayColor: c.text);
-  final radius = BorderRadius.circular(14);
+  final text = _textTheme(tokens.fontFamily, base.textTheme).apply(bodyColor: c.text, displayColor: c.text);
+  final radius = BorderRadius.circular(shape.field);
   return base.copyWith(
     textTheme: text,
     appBarTheme: AppBarTheme(
@@ -286,7 +347,7 @@ ThemeData buildTheme(Brightness brightness) {
         backgroundColor: c.acc,
         foregroundColor: c.accFg,
         minimumSize: const Size.fromHeight(56),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(shape.button)),
         textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
       ),
     ),
@@ -300,12 +361,12 @@ ThemeData buildTheme(Brightness brightness) {
       behavior: SnackBarBehavior.floating,
       backgroundColor: c.text,
       contentTextStyle: TextStyle(color: c.bg, fontWeight: FontWeight.w600),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(borderRadius: radius),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: c.card,
       showDragHandle: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(shape.sheet))),
     ),
     switchTheme: SwitchThemeData(
       trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? c.acc : c.line),
@@ -314,4 +375,13 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     dividerTheme: DividerThemeData(color: c.sunk, thickness: 1, space: 1),
   );
+}
+
+TextTheme _textTheme(String family, TextTheme base) {
+  try {
+    return GoogleFonts.getTextTheme(family, base);
+  } catch (_) {
+    // A family this version of google_fonts doesn't know: keep the built-in font.
+    return GoogleFonts.manropeTextTheme(base);
+  }
 }

@@ -23,6 +23,7 @@ from app.modules.platform_admin.schemas import (
     TemporaryPasswordOut,
     TransferOwnerIn,
 )
+from app.modules.ui.schemas import UiMeta, UiVersionIn, UiVersionOut
 
 router = APIRouter(prefix="/platform-admin", tags=["platform-admin"])
 Admin = Annotated[CurrentUser, Depends(require_platform_admin)]
@@ -206,3 +207,42 @@ async def audit_log(
 ) -> ListResponse[AuditOut]:
     items, total = await service.audit_log(target_type, limit, offset)
     return ListResponse[AuditOut](items=items, total=total)
+
+
+# --- app design (backend-driven UI) -------------------------------------------
+
+
+@router.get("/ui/meta", response_model=UiMeta)
+async def ui_meta(_: Admin) -> UiMeta:
+    return service.ui_meta()
+
+
+@router.get("/ui/versions", response_model=list[UiVersionOut])
+async def ui_versions(_: Admin) -> list[UiVersionOut]:
+    return await service.ui_versions()
+
+
+@router.get("/ui/versions/{version_id}", response_model=UiVersionOut)
+async def ui_version(version_id: int, _: Admin) -> UiVersionOut:
+    return await service.ui_version(version_id)
+
+
+@router.post("/ui/versions", response_model=UiVersionOut, status_code=201)
+async def ui_create_draft(body: UiVersionIn, admin: Admin, request: Request) -> UiVersionOut:
+    return await service.ui_create_draft(ctx(admin, request), body.body, body.note)
+
+
+@router.put("/ui/versions/{version_id}", response_model=UiVersionOut)
+async def ui_update_draft(version_id: int, body: UiVersionIn, admin: Admin, request: Request) -> UiVersionOut:
+    return await service.ui_update_draft(ctx(admin, request), version_id, body.body, body.note)
+
+
+@router.delete("/ui/versions/{version_id}", response_model=OkResponse)
+async def ui_delete_draft(version_id: int, admin: Admin, request: Request) -> OkResponse:
+    await service.ui_delete_draft(ctx(admin, request), version_id)
+    return OkResponse()
+
+
+@router.post("/ui/versions/{version_id}/publish", response_model=UiVersionOut)
+async def ui_publish(version_id: int, admin: Admin, request: Request) -> UiVersionOut:
+    return await service.ui_publish(ctx(admin, request), version_id)

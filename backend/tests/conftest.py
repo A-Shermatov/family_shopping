@@ -25,8 +25,10 @@ from asgi_lifespan import LifespanManager
 from app.core.db import db, execute
 from app.main import app
 from app.modules.auth.sms import console_sender
+from app.modules.ui import service as ui_service
 
 TABLES_TO_CLEAN = [
+    "ui_versions",
     "incomes",
     "income_sources",
     "quick_buttons",
@@ -79,6 +81,7 @@ async def clean_db(client: httpx.AsyncClient) -> AsyncIterator[None]:
         await execute(conn, "DELETE FROM categories WHERE circle_id IS NOT NULL")
         await execute(conn, "DELETE FROM platform_settings")  # back to the defaults in code
         await execute(conn, "SET FOREIGN_KEY_CHECKS = 1")
+    ui_service.forget_cache()
     yield
 
 

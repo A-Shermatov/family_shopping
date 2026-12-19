@@ -101,6 +101,7 @@ export class ShellComponent {
     { path: 'circles', label: 'Круги', icon: 'M12 12m-8 0a8 8 0 1 0 16 0 8 8 0 1 0-16 0M12 12m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0' },
     { path: 'categories', label: 'Категории', icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z' },
     { path: 'settings', label: 'Лимиты и функции', icon: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4' },
+    { path: 'design', label: 'Дизайн', icon: 'M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-1.2-1-1.5-1-2.5S13.4 15 14.5 15H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8zM7.5 11.5h.01M10 7.5h.01M15 7.5h.01' },
     { path: 'broadcasts', label: 'Рассылки', icon: 'M4 10v4h3l6 4V6L7 10H4zM17 9a4 4 0 0 1 0 6' },
     { path: 'audit', label: 'Журнал аудита', icon: 'M7 4h10v16H7zM10 8h4M10 12h4M10 16h2' },
   ];

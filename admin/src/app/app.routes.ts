@@ -16,6 +16,7 @@ export const routes: Routes = [
       { path: 'circles', loadComponent: () => import('./pages/circles/circles.page').then((m) => m.CirclesPage), title: 'Круги' },
       { path: 'categories', loadComponent: () => import('./pages/categories/categories.page').then((m) => m.CategoriesPage), title: 'Категории' },
       { path: 'settings', loadComponent: () => import('./pages/settings/settings.page').then((m) => m.SettingsPage), title: 'Лимиты и функции' },
+      { path: 'design', loadComponent: () => import('./pages/design/design.page').then((m) => m.DesignPage), title: 'Дизайн приложения' },
       { path: 'broadcasts', loadComponent: () => import('./pages/broadcasts/broadcasts.page').then((m) => m.BroadcastsPage), title: 'Рассылки' },
       { path: 'audit', loadComponent: () => import('./pages/audit/audit.page').then((m) => m.AuditPage), title: 'Журнал аудита' },
     ],

@@ -19,6 +19,7 @@ from app.modules.notifications.router import router as devices_router
 from app.modules.platform_admin.router import router as platform_admin_router
 from app.modules.realtime.hub import hub
 from app.modules.realtime.router import router as realtime_router
+from app.modules.ui.router import router as ui_router
 from app.modules.users.router import router as users_router
 
 API_PREFIX = "/api/v1"
@@ -67,6 +68,7 @@ def create_app() -> FastAPI:
         incomes_router,
         platform_admin_router,
         realtime_router,
+        ui_router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

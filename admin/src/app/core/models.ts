@@ -129,3 +129,45 @@ export interface AuditEntry {
   ip_address: string | null;
   created_at: string;
 }
+
+// --- app design (backend-driven UI) ---
+
+export interface ThemeRadius {
+  card: number;
+  field: number;
+  button: number;
+  sheet: number;
+}
+
+export interface ThemeDoc {
+  font: string;
+  radius: ThemeRadius;
+  colors: { light: Record<string, string>; dark: Record<string, string> };
+}
+
+export interface UiBody {
+  theme: ThemeDoc;
+}
+
+export interface UiVersion {
+  id: number;
+  status: 'draft' | 'published' | 'archived';
+  revision: number | null;
+  schema_version: number;
+  body: UiBody;
+  note: string | null;
+  created_by: number | null;
+  created_at: string;
+  updated_at: string;
+  published_by: number | null;
+  published_at: string | null;
+}
+
+export interface UiMeta {
+  schema_version: number;
+  fonts: string[];
+  color_tokens: string[];
+  defaults: { light: Record<string, string>; dark: Record<string, string> };
+  radius_defaults: ThemeRadius;
+  json_schema: unknown;
+}

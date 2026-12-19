@@ -8,18 +8,20 @@ import '../theme/app_theme.dart';
 void showError(Object error) => showMessage(ApiError.from(error).message);
 
 class CardBox extends StatelessWidget {
-  const CardBox({super.key, required this.child, this.padding = const EdgeInsets.all(14), this.color, this.radius = 20});
+  const CardBox({super.key, required this.child, this.padding = const EdgeInsets.all(14), this.color, this.radius});
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final Color? color;
-  final double radius;
+
+  /// Null: the card radius from the theme (set in the admin panel).
+  final double? radius;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: padding,
-      decoration: BoxDecoration(color: color ?? context.colors.card, borderRadius: BorderRadius.circular(radius)),
+      decoration: BoxDecoration(color: color ?? context.colors.card, borderRadius: BorderRadius.circular(radius ?? context.shape.card)),
       child: child,
     );
   }
