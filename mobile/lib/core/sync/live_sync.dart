@@ -14,6 +14,7 @@ import '../api/api_error.dart';
 import '../offline.dart';
 import '../providers.dart';
 import '../push/push_service.dart';
+import '../ui_remote/ui_bundle.dart';
 
 /// Whether the live connection is up, shown in settings («Подключение»).
 enum LiveState { connecting, live, offline }
@@ -35,7 +36,8 @@ final liveStatusProvider = StateProvider<LiveStatus>((ref) => const LiveStatus(L
 /// only that is reloaded — no polling while connected. If the socket can't be
 /// opened (no internet, old server), it retries with a growing pause and, in the
 /// meantime, checks a tiny version marker every 30 s. It also sends items that
-/// were added without internet once the connection is back.
+/// were added without internet once the connection is back, and applies a
+/// design published in the admin panel as soon as the server announces it.
 class LiveSync extends ConsumerStatefulWidget {
   const LiveSync({super.key, required this.child});
 
@@ -188,6 +190,11 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
         _readyTimer?.cancel();
         _setStatus(LiveState.live);
         _check(); // anything that changed before the socket was up
+        ref.read(uiBundleProvider.notifier).refresh(); // and a design published meanwhile
+      case 'ui':
+        // A design was published in the admin panel (or, for admins, a draft saved): apply it now.
+        final draft = msg['draft'] == true;
+        if (!draft || ref.read(uiPreviewProvider)) ref.read(uiBundleProvider.notifier).refresh(force: true);
       case 'changed':
         for (final id in (msg['circle_ids'] as List? ?? const [])) {
           refreshCircle(ref, id as int);

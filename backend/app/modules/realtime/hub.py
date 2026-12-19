@@ -29,10 +29,11 @@ KEEP_CHANGES = timedelta(minutes=10)
 
 
 class Connection:
-    def __init__(self, ws: WebSocket, user_id: int, circle_ids: set[int]) -> None:
+    def __init__(self, ws: WebSocket, user_id: int, circle_ids: set[int], *, is_admin: bool = False) -> None:
         self.ws = ws
         self.user_id = user_id
         self.circle_ids = circle_ids
+        self.is_admin = is_admin  # platform admin: also hears about design drafts
         self.lock = asyncio.Lock()
 
     async def send(self, message: dict) -> None:
@@ -143,6 +144,17 @@ class Hub:
         if sends:
             log.info("Live updates: circles %s changed, told %s connection(s)", sorted(circles), len(sends))
         await asyncio.gather(*sends)
+
+    async def broadcast(self, message: dict, *, admins_only: bool = False) -> int:
+        """Send one message to every connected phone (or only platform admins'), e.g. «the design changed».
+
+        Only this process's sockets: the API runs as one uvicorn process. With several, this
+        would need a table like ``circle_changes`` that every process reads."""
+        conns = [c for c in self._connections if c.is_admin or not admins_only]
+        await asyncio.gather(*(self._safe_send(c, message) for c in conns))
+        if conns:
+            log.info("Live updates: %s sent to %s connection(s)", message.get("type"), len(conns))
+        return len(conns)
 
     async def _safe_send(self, conn: Connection, message: dict) -> None:
         try:
