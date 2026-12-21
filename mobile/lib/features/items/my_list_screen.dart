@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/grammar.dart';
 import '../../core/widgets/common.dart';
+import '../../core/ui_remote/ui_bundle.dart';
 import '../auth/auth_controller.dart';
 import '../circles/circles_data.dart';
 import 'add_item_sheet.dart';
@@ -97,10 +98,11 @@ class MyListScreen extends ConsumerWidget {
                   else if (async.isLoading && items.isEmpty)
                     const Padding(padding: EdgeInsets.only(top: 60), child: LoadingView())
                   else if (all.isEmpty)
-                    const EmptyView(
+                    EmptyView(
                       icon: Icons.shopping_bag_outlined,
-                      title: 'Здесь пусто',
-                      subtitle: 'Отметьте позиции в общем списке и нажмите «Взять в работу» или добавьте что-то себе',
+                      title: uiText(ref, 'my_list.empty_title', 'Здесь пусто'),
+                      subtitle: uiText(ref, 'my_list.empty_text',
+                          'Отметьте позиции в общем списке и нажмите «Взять в работу» или добавьте что-то себе'),
                     )
                   else ...[
                     if (taken.isNotEmpty) ...[

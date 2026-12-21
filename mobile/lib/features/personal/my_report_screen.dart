@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/ui_remote/ui_blocks.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/ui_remote/ui_bundle.dart';
 import '../circles/circles_data.dart';
 import 'category_sheets.dart';
 import 'personal_data.dart';
@@ -126,7 +127,7 @@ class _MyReportScreenState extends ConsumerState<MyReportScreen> {
             ),
             SectionLabel('По категориям', trailing: personal == null ? null : Text('нажмите — лимит', style: TextStyle(color: c.muted, fontSize: 12))),
             if (s.categories.isEmpty && (!_all || s.family.isEmpty))
-              const EmptyView(icon: Icons.pie_chart_outline_rounded, title: 'В этом месяце расходов нет')
+              EmptyView(icon: Icons.pie_chart_outline_rounded, title: uiText(ref, 'my_report.empty_title', 'В этом месяце расходов нет'))
             else
               CardBox(
                 padding: const EdgeInsets.symmetric(vertical: 6),

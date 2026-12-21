@@ -6,7 +6,8 @@ never reaches the phones. Colours are design tokens of the app (``AppColors`` in
 the app keeps its built-in value for the rest.
 """
 
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
@@ -16,11 +17,14 @@ from app.core.schemas import UtcDateTime
 
 # Bumped when the app learns a new kind of setting.
 # 1: theme. 2: «Обзор» from blocks. 3: bottom menu, banners on other screens, links, show conditions.
-SCHEMA_VERSION = 3
+# 4: screen texts, notice about works, update request, announcement.
+SCHEMA_VERSION = 4
 # The first app schema that understands screens (older apps get the theme only).
 SCREENS_SINCE = 2
 # The first app schema that understands what stage 4 added (older apps get a trimmed bundle).
 NAV_SINCE = 3
+# The first app schema that understands texts, the notice, the update request and the announcement.
+CONTENT_SINCE = 4
 
 ColorToken = Literal[
     "bg",
@@ -338,11 +342,94 @@ class Nav(_Strict):
         return self
 
 
+# --- texts, notices, update request, announcement (stage 5) ---------------------------
+
+# Words of the app the admin panel may change. A key not set keeps the app's own words.
+TextKey = Literal[
+    "shared_list.title",
+    "shared_list.empty_title",
+    "shared_list.empty_text",
+    "my_list.empty_title",
+    "my_list.empty_text",
+    "personal_home.empty_title",
+    "personal_home.empty_text",
+    "reports.empty_title",
+    "my_report.empty_title",
+    "recurring.empty_title",
+    "recurring.empty_text",
+]
+UiText = Annotated[str, Field(min_length=1, max_length=200)]
+HttpsUrl = Annotated[str, Field(pattern=r"^https://[^\s]+$", max_length=500)]
+
+
+class Notice(_Strict):
+    """A line above the bottom menu on every screen, e.g. «Сервер на обслуживании до 18:00».
+    Shown only between ``from`` and ``to`` (exact time, UTC) when they are set."""
+
+    text: LongText
+    tone: Literal["warn", "danger", "accent", "neutral"] = "warn"
+    from_: datetime | None = Field(default=None, alias="from")
+    to: datetime | None = None
+    dismissible: bool = True
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @model_validator(mode="after")
+    def _order(self) -> Self:
+        if self.from_ and self.to and self.from_ >= self.to:
+            raise ValueError("Объявление о работах: «с» позже «до»")
+        return self
+
+
+class AppUpdate(_Strict):
+    """Asks older apps to update. Below ``min_build`` the app can't be used until updated;
+    below ``recommended_build`` it only suggests it (once per build)."""
+
+    min_build: Annotated[int, Field(ge=1)] | None = None
+    recommended_build: Annotated[int, Field(ge=1)] | None = None
+    url: HttpsUrl
+    text: LongText | None = None
+
+    @property
+    def host(self) -> str:
+        return urlsplit(self.url).hostname or ""
+
+    @model_validator(mode="after")
+    def _some(self) -> Self:
+        if self.min_build is None and self.recommended_build is None:
+            raise ValueError("Обновление: укажите минимальную или рекомендуемую сборку")
+        if self.min_build and self.recommended_build and self.recommended_build < self.min_build:
+            raise ValueError("Обновление: рекомендуемая сборка меньше минимальной")
+        return self
+
+
+class Announcement(_Strict):
+    """A screen shown once to each person (per ``id``) when they open the app."""
+
+    id: BlockId
+    title: ShortText
+    text: Annotated[str, Field(min_length=1, max_length=1000)]
+    button: ShortText | None = None
+    action: Annotated[NavigateAction | OpenUrlAction, Field(discriminator="type")] | None = None
+    show: ShowWindow | None = None
+
+
+class QuickDefault(_Strict):
+    """A quick expense button every new «Моё» starts with."""
+
+    title: Annotated[str, Field(min_length=1, max_length=60)]
+    amount: Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
+    # The name of one of the categories every new «Моё» gets (none: no category).
+    category: Annotated[str, Field(max_length=60)] | None = None
+
+
 def _actions(body: "UiBody") -> list[Action]:
     found: list[Action] = []
     for screen in body.screens.values():
         found += [b.action for b in screen.blocks if getattr(b, "action", None) is not None]
         found += [f.action for f in screen.fab]
+    if body.announcement and body.announcement.action:
+        found.append(body.announcement.action)
     return found
 
 
@@ -356,6 +443,12 @@ class UiBody(_Strict):
     nav: Nav | None = None
     # Domains a banner or button may open (and their subdomains). Nothing else can be linked.
     link_domains: Annotated[list[Domain], Field(max_length=10)] = Field(default_factory=list)
+    texts: dict[TextKey, UiText] = Field(default_factory=dict)
+    notice: Notice | None = None
+    app_update: AppUpdate | None = None
+    announcement: Announcement | None = None
+    # Not sent to the app: quick buttons a new «Моё» starts with.
+    quick_defaults: Annotated[list[QuickDefault], Field(max_length=12)] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -375,6 +468,17 @@ class UiBody(_Strict):
                 host = action.host
                 if not any(host == d or host.endswith("." + d) for d in self.link_domains):
                     raise ValueError(f"Домен {host} не в списке разрешённых ссылок")
+        if self.app_update:
+            host = self.app_update.host
+            if not any(host == d or host.endswith("." + d) for d in self.link_domains):
+                raise ValueError(f"Ссылка на обновление: домен {host} не в списке разрешённых ссылок")
+        if self.quick_defaults:
+            from app.modules.circles.service import PERSONAL_CATEGORIES  # local: circles doesn't import ui
+
+            names = {name for name, _, _ in PERSONAL_CATEGORIES}
+            for q in self.quick_defaults:
+                if q.category is not None and q.category not in names:
+                    raise ValueError(f"Быстрая кнопка «{q.title}»: нет категории «{q.category}»")
         return self
 
 
@@ -387,6 +491,10 @@ class UiBundle(BaseModel):
     screens: dict[str, Screen] | None = None
     nav: Nav | None = None
     link_domains: list[str] | None = None
+    texts: dict[str, str] | None = None
+    notice: Notice | None = None
+    app_update: AppUpdate | None = None
+    announcement: Announcement | None = None
 
 
 # The «Обзор» screen of «Моё» as the app draws it today: what a new draft starts from.
@@ -443,6 +551,8 @@ class UiMeta(BaseModel):
     icons: list[str]
     screen_defaults: dict[str, dict]
     nav_defaults: dict[str, list[dict]]
+    text_keys: list[str] = Field(default_factory=list)
+    personal_categories: list[str] = Field(default_factory=list)
     json_schema: dict
 
 

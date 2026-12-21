@@ -21,6 +21,7 @@ from app.modules.realtime.hub import hub
 from app.modules.ui import repository as repo
 from app.modules.ui.schemas import (
     BLOCK_TYPES,
+    CONTENT_SINCE,
     DEFAULT_COLORS,
     DEFAULT_NAV,
     DEFAULT_PERSONAL_HOME,
@@ -31,9 +32,11 @@ from app.modules.ui.schemas import (
     GradientToken,
     IconName,
     OpenUrlAction,
+    QuickDefault,
     Route,
     Screen,
     SheetName,
+    TextKey,
     ThemeDoc,
     ThemeRadius,
     Tone,
@@ -121,6 +124,11 @@ def _encode(row: dict[str, Any] | None, *, level: int) -> tuple[bytes, str]:
         elif level >= SCREENS_SINCE:
             home = body.screens.get("personal_home")
             result.screens = {"personal_home": _for_schema_2(home)} if home else {}
+        if level >= CONTENT_SINCE:
+            result.texts = dict(body.texts) or None
+            result.notice = body.notice
+            result.app_update = body.app_update
+            result.announcement = body.announcement
     data = result.model_dump(mode="json", by_alias=True, exclude_none=True)
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
     etag = '"' + hashlib.sha256(raw).hexdigest()[:32] + '"'
@@ -183,8 +191,22 @@ def meta() -> UiMeta:
         icons=list(get_args(IconName)),
         screen_defaults={"personal_home": DEFAULT_PERSONAL_HOME},
         nav_defaults=DEFAULT_NAV,
+        text_keys=list(get_args(TextKey)),
+        personal_categories=_personal_categories(),
         json_schema=UiBody.model_json_schema(),
     )
+
+
+def _personal_categories() -> list[str]:
+    from app.modules.circles.service import PERSONAL_CATEGORIES  # local: circles imports this module
+
+    return [name for name, _, _ in PERSONAL_CATEGORIES]
+
+
+async def quick_defaults(conn: aiomysql.Connection) -> list[QuickDefault]:
+    """Quick buttons a new «Моё» starts with, from the published version (none if nothing is published)."""
+    row = await repo.published(conn)
+    return [] if row is None else _parse_body(row["body"]).quick_defaults
 
 
 def _out(row: dict[str, Any]) -> UiVersionOut:

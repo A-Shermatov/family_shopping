@@ -8,6 +8,7 @@ import '../../core/ui_remote/ui_bundle.dart';
 import '../../core/ui_remote/ui_screen.dart';
 import '../circles/circles_data.dart';
 import '../items/items_data.dart';
+import '../../core/ui_remote/ui_content.dart';
 
 const _personalTabs = [
   (0, Icons.home_outlined, 'Обзор'),
@@ -66,6 +67,7 @@ class HomeShell extends ConsumerWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const UiNoticeBar(), // admin panel: e.g. «Сервер на обслуживании до 18:00»
             if (!online || pending > 0)
               Container(
                 margin: const EdgeInsets.only(bottom: 8),

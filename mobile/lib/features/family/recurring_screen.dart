@@ -6,6 +6,7 @@ import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/ui_remote/ui_bundle.dart';
 import '../circles/circles_data.dart';
 import 'family_data.dart';
 
@@ -84,7 +85,11 @@ class RecurringScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 12),
               if (rules.isEmpty)
-                const EmptyView(icon: Icons.event_repeat_rounded, title: 'Пока ничего не повторяется', subtitle: 'Выберите «Повторять» при добавлении')
+                EmptyView(
+                  icon: Icons.event_repeat_rounded,
+                  title: uiText(ref, 'recurring.empty_title', 'Пока ничего не повторяется'),
+                  subtitle: uiText(ref, 'recurring.empty_text', 'Выберите «Повторять» при добавлении'),
+                )
               else
                 CardBox(
                   padding: const EdgeInsets.symmetric(vertical: 4),

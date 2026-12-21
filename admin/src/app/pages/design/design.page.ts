@@ -2,8 +2,9 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { AdminApi } from '../../core/api.service';
-import { ThemeRadius, UiBody, UiGradient, UiMeta, UiNav, UiNavTab, UiScreen, UiVersion } from '../../core/models';
+import { ThemeRadius, UiBody, UiContent, UiGradient, UiMeta, UiNav, UiNavTab, UiScreen, UiVersion } from '../../core/models';
 import { Toasts, formatDateTime } from '../../core/ui';
+import { ContentEditorComponent } from './content-editor.component';
 import { GradientFieldComponent, PipetteComponent, canPickFromScreen, gradientCss } from './color-tools';
 import { ICON_LABELS, ScreenEditorComponent } from './screen-editor.component';
 
@@ -113,6 +114,22 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
   archived: { label: 'В истории', cls: 'neutral' },
 };
 
+function emptyContent(): UiContent {
+  return { texts: {}, notice: null, app_update: null, announcement: null, quick_defaults: [] };
+}
+
+/** What is saved: half-filled parts are left out rather than refused. */
+function cleanContent(c: UiContent): Partial<UiContent> {
+  const out: Partial<UiContent> = {};
+  if (Object.keys(c.texts).length) out.texts = c.texts;
+  if (c.notice?.text.trim()) out.notice = c.notice;
+  if (c.app_update && c.app_update.url.trim()) out.app_update = c.app_update;
+  if (c.announcement && (c.announcement.title.trim() || c.announcement.text.trim())) out.announcement = c.announcement;
+  const quick = c.quick_defaults.filter((q) => q.title.trim() && String(q.amount).trim());
+  if (quick.length) out.quick_defaults = quick.map((q) => ({ ...q, amount: String(q.amount).replace(',', '.') }));
+  return out;
+}
+
 /** The draft to continue: the most recently saved one, unless the last publication came after it.
  * An older draft is a leftover; opening it would publish an old look on top of the newer one. */
 export function workingDraft(versions: UiVersion[], published: UiVersion | undefined): UiVersion | null {
@@ -138,7 +155,7 @@ function draftReach(n: number | null | undefined): string {
 /** The app's theme (colours, font, corner radii), published to every phone. */
 @Component({
   selector: 'app-design',
-  imports: [FormsModule, ScreenEditorComponent, PipetteComponent, GradientFieldComponent],
+  imports: [FormsModule, ScreenEditorComponent, PipetteComponent, GradientFieldComponent, ContentEditorComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -165,6 +182,7 @@ function draftReach(n: number | null | undefined): string {
               <button type="button" [class.on]="tab() === 'theme'" (click)="tab.set('theme')">Тема</button>
               <button type="button" [class.on]="tab() === 'screen'" (click)="tab.set('screen')">Экраны</button>
               <button type="button" [class.on]="tab() === 'menu'" (click)="tab.set('menu')">Нижнее меню</button>
+              <button type="button" [class.on]="tab() === 'content'" (click)="tab.set('content')">Тексты и прочее</button>
             </div>
           </div>
           <label class="field">
@@ -230,6 +248,10 @@ function draftReach(n: number | null | undefined): string {
               <button type="button" class="btn primary" (click)="customizeScreen()">{{ currentScreen().slot ? 'Добавить баннеры' : 'Настроить экран' }}</button>
             </div>
           }
+        }
+
+        @if (tab() === 'content') {
+          <app-content-editor [content]="content" [meta]="m" />
         }
 
         @if (tab() === 'menu') {
@@ -455,7 +477,9 @@ export class DesignPage {
   readonly versions = signal<UiVersion[]>([]);
   readonly busy = signal(false);
   readonly mode = signal<Mode>('light');
-  readonly tab = signal<'theme' | 'screen' | 'menu'>('theme');
+  readonly tab = signal<'theme' | 'screen' | 'menu' | 'content'>('theme');
+  /** «Тексты и прочее», edited in place. */
+  content: UiContent = emptyContent();
   readonly screenKey = signal('personal_home');
   readonly screenKeys = SCREENS;
   readonly slotTypes = ['banner', 'text', 'spacer'];
@@ -632,7 +656,7 @@ export class DesignPage {
       .map((d) => d.trim().toLowerCase())
       .filter(Boolean);
     if (domains.length) body.link_domains = domains;
-    return body;
+    return { ...body, ...cleanContent(this.content) };
   }
 
   currentScreen() {
@@ -699,6 +723,13 @@ export class DesignPage {
     this.screens = structuredClone(body?.screens ?? {});
     this.nav = structuredClone(body?.nav ?? {});
     this.linkDomains = (body?.link_domains ?? []).join(', ');
+    this.content = {
+      texts: { ...(body?.texts ?? {}) },
+      notice: body?.notice ? structuredClone(body.notice) : null,
+      app_update: body?.app_update ? structuredClone(body.app_update) : null,
+      announcement: body?.announcement ? structuredClone(body.announcement) : null,
+      quick_defaults: structuredClone(body?.quick_defaults ?? []),
+    };
   }
 
   edit(v: UiVersion): void {

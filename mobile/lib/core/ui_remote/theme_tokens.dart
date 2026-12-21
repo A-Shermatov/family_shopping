@@ -9,9 +9,10 @@ import 'package:flutter/painting.dart';
 /// mistake on the server can never break the app.
 
 /// What the app understands of the server's settings: 1 theme, 2 «Обзор» from blocks,
-/// 3 bottom menu, banners on other screens, links and show conditions.
+/// 3 bottom menu, banners on other screens, links and show conditions,
+/// 4 screen texts, notice about works, update request, announcement.
 /// Bumped when the app learns a new block type or action.
-const uiSchemaVersion = 3;
+const uiSchemaVersion = 4;
 
 /// Font keys the server may send, mapped to Google Fonts family names.
 const uiFonts = <String, String>{

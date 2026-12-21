@@ -20,7 +20,7 @@ async def test_bundle_without_versions_is_defaults_and_open_without_sign_in(clie
     assert r.status_code == 200
     data = r.json()
     assert data["revision"] == 0
-    assert data["schema"] == 3
+    assert data["schema"] == 4
     assert "screens" not in data  # an app without X-UI-Schema gets the theme only
     assert data["theme"]["font"] == "manrope"
     assert data["theme"]["colors"] == {"light": {}, "dark": {}}
@@ -583,3 +583,79 @@ async def test_stage4_bad_values_are_refused(make_user):
 
     meta = (await admin.get("/platform-admin/ui/meta")).json()
     assert [t["tab"] for t in meta["nav_defaults"]["family"]] == ["list", "my", "reports", "circle"]
+
+
+CONTENT = {
+    "link_domains": ["jupiter.tj"],
+    "texts": {
+        "shared_list.empty_title": "Пусто, можно отдыхать",
+        "my_list.empty_text": "Берите задачи из общего списка",
+    },
+    "notice": {"text": "Сервер на обслуживании до 18:00", "tone": "warn", "to": "2030-01-01T13:00:00Z"},
+    "app_update": {"min_build": 3, "recommended_build": 5, "url": "https://apps.jupiter.tj/harid.apk"},
+    "announcement": {
+        "id": "new-design",
+        "title": "Новый дизайн",
+        "text": "Мы обновили приложение",
+        "button": "Посмотреть отчёты",
+        "action": {"type": "navigate", "route": "/reports"},
+    },
+    "quick_defaults": [
+        {"title": "Обед", "amount": "25", "category": "Еда вне дома"},
+        {"title": "Проезд", "amount": "3"},
+    ],
+}
+
+
+async def test_texts_notice_update_and_announcement_reach_new_apps_only(make_user, client):
+    admin = await _admin(make_user)
+    r = await admin.post("/platform-admin/ui/versions", json={"body": CONTENT})
+    assert r.status_code == 201, r.text
+    await admin.post(f"/platform-admin/ui/versions/{r.json()['id']}/publish")
+
+    new = (await client.get("/ui/bundle", headers={"X-UI-Schema": "4"})).json()
+    assert new["schema"] == 4
+    assert new["texts"]["shared_list.empty_title"] == "Пусто, можно отдыхать"
+    assert new["notice"]["text"].startswith("Сервер")
+    assert new["app_update"]["min_build"] == 3
+    assert new["announcement"]["action"] == {"type": "navigate", "route": "/reports"}
+    assert "quick_defaults" not in new  # the phone has no use for it
+
+    old = (await client.get("/ui/bundle", headers={"X-UI-Schema": "3"})).json()
+    for key in ("texts", "notice", "app_update", "announcement"):
+        assert key not in old
+
+    meta = (await admin.get("/platform-admin/ui/meta")).json()
+    assert "shared_list.empty_title" in meta["text_keys"]
+    assert "Еда вне дома" in meta["personal_categories"]
+
+
+async def test_content_is_checked(make_user):
+    admin = await _admin(make_user)
+    bad = [
+        {**CONTENT, "texts": {"nowhere.title": "x"}},
+        {**CONTENT, "notice": {"text": "x", "from": "2030-01-02T00:00:00Z", "to": "2030-01-01T00:00:00Z"}},
+        {**CONTENT, "app_update": {"min_build": 3, "url": "https://evil.example/x.apk"}},  # domain not allowed
+        {**CONTENT, "app_update": {"url": "https://jupiter.tj/x.apk"}},  # no build at all
+        {**CONTENT, "app_update": {"min_build": 5, "recommended_build": 3, "url": "https://jupiter.tj/x.apk"}},
+        {**CONTENT, "announcement": {**CONTENT["announcement"], "action": {"type": "sheet", "name": "income"}}},
+        {**CONTENT, "quick_defaults": [{"title": "x", "amount": "1", "category": "Нет такой"}]},
+        {**CONTENT, "quick_defaults": [{"title": "x", "amount": "0"}]},
+    ]
+    for body in bad:
+        r = await admin.post("/platform-admin/ui/versions", json={"body": body})
+        assert r.status_code == 422, body
+
+
+async def test_new_personal_space_starts_with_the_admin_quick_buttons(make_user):
+    admin = await _admin(make_user)
+    r = await admin.post("/platform-admin/ui/versions", json={"body": CONTENT})
+    await admin.post(f"/platform-admin/ui/versions/{r.json()['id']}/publish")
+
+    me = await make_user()
+    personal = (await me.post("/circles/personal", json={})).json()
+    buttons = (await me.get(f"/circles/{personal['id']}/quick-buttons")).json()
+    assert [(b["title"], b["amount"]) for b in buttons] == [("Обед", "25.00"), ("Проезд", "3.00")]
+    cats = {c["id"]: c["name"] for c in (await me.get(f"/circles/{personal['id']}/categories")).json()}
+    assert cats[buttons[0]["category_id"]] == "Еда вне дома"
+    assert buttons[1]["category_id"] is None

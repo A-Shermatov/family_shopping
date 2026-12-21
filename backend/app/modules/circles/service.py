@@ -105,9 +105,26 @@ async def personal_circle(user_id: int, currency: str = "TJS", from_circle_id: i
         await repo.add_member(conn, circle_id, user_id, "owner", can_view_reports=True)
         from app.modules.items import service as items_service  # local import: avoids a cycle
 
+        category_ids: dict[str, int] = {}
         for i, (name, icon, color) in enumerate(PERSONAL_CATEGORIES):
-            await items_service.create_category_row(
+            category_ids[name] = await items_service.create_category_row(
                 conn, circle_id=circle_id, name=name, item_type="both", icon=icon, color=color, sort_order=i
+            )
+        # Quick buttons set in the admin panel («Дизайн» → «Тексты и прочее»).
+        from app.modules.expenses import repository as expenses_repo
+        from app.modules.ui import service as ui_service
+
+        for i, q in enumerate(await ui_service.quick_defaults(conn)):
+            await expenses_repo.insert_quick_button(
+                conn,
+                {
+                    "circle_id": circle_id,
+                    "user_id": user_id,
+                    "title": q.title,
+                    "amount": q.amount,
+                    "category_id": category_ids.get(q.category) if q.category else None,
+                    "sort_order": i,
+                },
             )
         return await _my_circle_in(conn, user_id, circle_id)
 
