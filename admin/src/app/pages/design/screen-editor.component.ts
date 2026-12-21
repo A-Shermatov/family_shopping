@@ -2,7 +2,7 @@ import { Component, input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { ThemeRadius, UiAction, UiBlock, UiFab, UiGradient, UiMeta, UiScreen } from '../../core/models';
-import { GradientFieldComponent, gradientCss, gradientText } from './color-tools';
+import { GradientFieldComponent, ImageFieldComponent, gradientCss, gradientText } from './color-tools';
 
 export const BLOCK_LABELS: Record<string, string> = {
   circle_header: 'Шапка: переключатель круга и месяц',
@@ -85,7 +85,7 @@ const KIND_LABELS: [string, string][] = [
 /** The «Обзор» screen of «Моё» as a list of blocks, with a rough preview. */
 @Component({
   selector: 'app-screen-editor',
-  imports: [FormsModule, GradientFieldComponent],
+  imports: [FormsModule, GradientFieldComponent, ImageFieldComponent],
   template: `
     <div class="row">
       <div class="card wide">
@@ -138,6 +138,10 @@ const KIND_LABELS: [string, string][] = [
                         }
                       </select>
                     </label>
+                    <div class="field wide-field">
+                      Картинка (необязательно)
+                      <app-image-field [value]="prop(b, 'image', null)" (changed)="setProp(b, 'image', $event)" />
+                    </div>
                     <div class="field wide-field">
                       <app-gradient-field label="Свой фон градиентом (вместо цвета)" [value]="prop(b, 'gradient', null)" [start]="tone(prop(b, 'tone', 'accent')).bg" (changed)="setProp(b, 'gradient', $event)" />
                     </div>
@@ -314,6 +318,9 @@ const KIND_LABELS: [string, string][] = [
                   }
                   @case ('banner') {
                     <div class="p-banner" [style.background]="bannerBg(b)" [style.color]="bannerFg(b)" [style.border-radius.px]="radius().card">
+                      @if (prop(b, 'image', null); as img) {
+                        <img class="p-img" [src]="imageUrl(img)" alt="" />
+                      }
                       <div>
                         <b>{{ prop(b, 'title', '') || 'Заголовок баннера' }}</b>
                         @if (prop(b, 'text', '')) {
@@ -384,7 +391,8 @@ const KIND_LABELS: [string, string][] = [
     .p-label { font-weight: 800; margin: 0 4px -4px; }
     .p-quick { display: flex; gap: 6px; }
     .p-quick span { flex: 1; text-align: center; padding: 10px 4px; font-weight: 700; }
-    .p-banner { padding: 10px 12px; display: flex; justify-content: space-between; gap: 8px; }
+    .p-banner { padding: 10px 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+    .p-img { width: 100%; max-height: 90px; object-fit: cover; border-radius: 10px; }
     .p-banner div { display: flex; flex-direction: column; gap: 2px; }
     .p-text.title { font-size: 18px; font-weight: 800; }
     .p-text.body { font-weight: 600; }
@@ -431,6 +439,10 @@ export class ScreenEditorComponent {
       default:
         return { bg: this.c('accSoft'), fg: this.c('accInk') };
     }
+  }
+
+  imageUrl(key: string): string {
+    return `/api/v1/ui/images/${key}`;
   }
 
   bannerBg(b: UiBlock): string {

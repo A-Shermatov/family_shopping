@@ -195,17 +195,32 @@ class _UiPromptsState extends ConsumerState<UiPrompts> {
     final text = block.text('text');
     final button = block.text('button');
     final action = block.action;
+    final image = uiImageKey(block.props['image']);
+    final stats = ref.read(uiStatsProvider.notifier)..view('announcement', block.id);
     return showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(block.text('title') ?? ''),
-        content: text == null ? null : SingleChildScrollView(child: Text(text, style: TextStyle(color: c.text))),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (image != null) ...[
+                UiImage(image, height: 160, borderRadius: BorderRadius.circular(16)),
+                const SizedBox(height: 12),
+              ],
+              if (text != null) Text(text, style: TextStyle(color: c.text)),
+            ],
+          ),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: Text(action != null && button != null ? 'Закрыть' : 'Понятно')),
           if (action != null && button != null)
             FilledButton(
               onPressed: () {
                 Navigator.pop(ctx);
+                stats.tap('announcement', block.id);
                 runUiAction(context, ref, action);
               },
               child: Text(button),

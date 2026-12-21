@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { AdminApi } from '../../core/api.service';
-import { ThemeRadius, UiBody, UiContent, UiGradient, UiMeta, UiNav, UiNavTab, UiScreen, UiVersion } from '../../core/models';
+import { ThemeRadius, UiBody, UiContent, UiGradient, UiStat, UiMeta, UiNav, UiNavTab, UiScreen, UiVersion } from '../../core/models';
 import { Toasts, formatDateTime } from '../../core/ui';
 import { ContentEditorComponent } from './content-editor.component';
 import { GradientFieldComponent, PipetteComponent, canPickFromScreen, gradientCss } from './color-tools';
@@ -183,6 +183,7 @@ function draftReach(n: number | null | undefined): string {
               <button type="button" [class.on]="tab() === 'screen'" (click)="tab.set('screen')">Экраны</button>
               <button type="button" [class.on]="tab() === 'menu'" (click)="tab.set('menu')">Нижнее меню</button>
               <button type="button" [class.on]="tab() === 'content'" (click)="tab.set('content')">Тексты и прочее</button>
+              <button type="button" [class.on]="tab() === 'stats'" (click)="openStats()">Статистика</button>
             </div>
           </div>
           <label class="field">
@@ -248,6 +249,40 @@ function draftReach(n: number | null | undefined): string {
               <button type="button" class="btn primary" (click)="customizeScreen()">{{ currentScreen().slot ? 'Добавить баннеры' : 'Настроить экран' }}</button>
             </div>
           }
+        }
+
+        @if (tab() === 'stats') {
+          <div class="card">
+            <div class="screenbar">
+              <h2>Показы и нажатия баннеров</h2>
+              <div class="segmented">
+                @for (d of [7, 30, 90]; track d) {
+                  <button type="button" [class.on]="statsDays() === d" (click)="loadStats(d)">{{ d }} дней</button>
+                }
+              </div>
+            </div>
+            <p class="muted small">Показ считается раз в день на телефоне. Черновики на телефонах администраторов не считаются. Нужна сборка приложения с этой версии.</p>
+            @if (stats().length) {
+              <table class="stats">
+                <thead>
+                  <tr><th>Где</th><th>Баннер</th><th>Показы</th><th>Нажатия</th><th>Доля нажатий</th></tr>
+                </thead>
+                <tbody>
+                  @for (s of stats(); track s.screen + s.block_id) {
+                    <tr>
+                      <td>{{ statPlace(s.screen) }}</td>
+                      <td>{{ statTitle(s.screen, s.block_id) }}</td>
+                      <td>{{ s.views }}</td>
+                      <td>{{ s.taps }}</td>
+                      <td>{{ s.views ? ((s.taps / s.views) * 100).toFixed(1) + '%' : '—' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <p class="muted">Пока ни одного показа за это время.</p>
+            }
+          </div>
         }
 
         @if (tab() === 'content') {
@@ -462,6 +497,9 @@ function draftReach(n: number | null | undefined): string {
     .tabs { display: flex; gap: 4px; padding: 5px; border-radius: 18px; margin-top: 4px; }
     .tab { flex: 1; text-align: center; padding: 8px 4px; border-radius: 13px; font-size: 11.5px; font-weight: 800; position: relative; }
     .tab i { font-style: normal; color: #fff; border-radius: 9px; padding: 0 5px; font-size: 10px; margin-left: 2px; }
+    .stats { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .stats th, .stats td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+    .stats td:nth-child(n + 3), .stats th:nth-child(n + 3) { text-align: right; }
     .versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
     .versions li { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
     .versions li b { margin-left: 6px; }
@@ -477,7 +515,9 @@ export class DesignPage {
   readonly versions = signal<UiVersion[]>([]);
   readonly busy = signal(false);
   readonly mode = signal<Mode>('light');
-  readonly tab = signal<'theme' | 'screen' | 'menu' | 'content'>('theme');
+  readonly tab = signal<'theme' | 'screen' | 'menu' | 'content' | 'stats'>('theme');
+  readonly stats = signal<UiStat[]>([]);
+  readonly statsDays = signal(30);
   /** «Тексты и прочее», edited in place. */
   content: UiContent = emptyContent();
   readonly screenKey = signal('personal_home');
@@ -628,6 +668,33 @@ export class DesignPage {
       delete next[token];
       return { ...all, [mode]: next };
     });
+  }
+
+  openStats(): void {
+    this.tab.set('stats');
+    void this.loadStats(this.statsDays());
+  }
+
+  async loadStats(days: number): Promise<void> {
+    this.statsDays.set(days);
+    try {
+      this.stats.set(await this.api.uiStats(days));
+    } catch (e) {
+      this.toasts.error(e);
+    }
+  }
+
+  statPlace(screen: string): string {
+    if (screen === 'announcement') return 'Экран-объявление';
+    return SCREENS.find((s) => s.key === screen)?.label ?? screen;
+  }
+
+  /** The banner's title from the version being edited, else its id. */
+  statTitle(screen: string, id: string): string {
+    if (screen === 'announcement') return this.content.announcement?.id === id ? this.content.announcement.title : id;
+    const block = this.screens[screen]?.blocks.find((b) => b.id === id);
+    const title = block?.props?.['title'];
+    return typeof title === 'string' && title ? title : id;
   }
 
   setGradient(token: string, g: UiGradient | null): void {

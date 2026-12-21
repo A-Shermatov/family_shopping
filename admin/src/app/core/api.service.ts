@@ -14,6 +14,7 @@ import {
   PlatformStats,
   UiBody,
   UiMeta,
+  UiStat,
   UiVersion,
 } from './models';
 
@@ -170,5 +171,13 @@ export class AdminApi {
   }
   publishUiVersion(id: number) {
     return this.post<UiVersion>(`${ADMIN}/ui/versions/${id}/publish`);
+  }
+  uploadUiImage(file: File) {
+    const form = new FormData();
+    form.append('file', file);
+    return this.post<{ key: string; url: string }>(`${ADMIN}/ui/images`, form);
+  }
+  uiStats(days: number) {
+    return this.get<UiStat[]>(`${ADMIN}/ui/stats`, { days });
   }
 }

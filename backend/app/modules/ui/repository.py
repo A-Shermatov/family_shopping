@@ -91,3 +91,39 @@ async def trim_archived(conn: aiomysql.Connection, keep: int) -> None:
     )
     for r in rows:
         await execute(conn, "DELETE FROM ui_versions WHERE id = %s", (r["id"],))
+
+
+# --- pictures and banner stats ---------------------------------------------------
+
+
+async def save_image(conn: aiomysql.Connection, *, key: str, content_type: str, data: bytes, user_id: int) -> None:
+    """The same picture uploaded twice keeps one row (the key is its hash)."""
+    await execute(
+        conn,
+        "INSERT IGNORE INTO ui_images (image_key, content_type, size_bytes, data, created_by) "
+        "VALUES (%s, %s, %s, %s, %s)",
+        (key, content_type, len(data), data, user_id),
+    )
+
+
+async def get_image(conn: aiomysql.Connection, key: str) -> dict[str, Any] | None:
+    return await fetch_one(conn, "SELECT content_type, data FROM ui_images WHERE image_key = %s", (key,))
+
+
+async def add_stats(conn: aiomysql.Connection, day: Any, rows: list[tuple[str, str, int, int]]) -> None:
+    for screen, block_id, views, taps in rows:
+        await execute(
+            conn,
+            "INSERT INTO ui_block_stats (day, screen, block_id, views, taps) VALUES (%s, %s, %s, %s, %s) AS new "
+            "ON DUPLICATE KEY UPDATE views = ui_block_stats.views + new.views, taps = ui_block_stats.taps + new.taps",
+            (day, screen, block_id, views, taps),
+        )
+
+
+async def stats_since(conn: aiomysql.Connection, day: Any) -> list[dict[str, Any]]:
+    return await fetch_all(
+        conn,
+        "SELECT screen, block_id, CAST(SUM(views) AS UNSIGNED) AS views, CAST(SUM(taps) AS UNSIGNED) AS taps "
+        "FROM ui_block_stats WHERE day >= %s GROUP BY screen, block_id ORDER BY screen, block_id",
+        (day,),
+    )

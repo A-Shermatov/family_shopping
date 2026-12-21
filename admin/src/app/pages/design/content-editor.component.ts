@@ -2,6 +2,7 @@ import { Component, input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { UiContent, UiMeta } from '../../core/models';
+import { ImageFieldComponent } from './color-tools';
 
 /** The app's own words for each key, shown as the placeholder (keep in sync with the app). */
 const TEXTS: Record<string, { label: string; builtIn: string; long?: boolean }> = {
@@ -58,7 +59,7 @@ function fromLocalInput(v: string): string | null {
 /** Texts of screens, the notice about works, the update request, the announcement and quick buttons. */
 @Component({
   selector: 'app-content-editor',
-  imports: [FormsModule],
+  imports: [FormsModule, ImageFieldComponent],
   template: `
     @let c = content();
     <div class="row">
@@ -141,6 +142,10 @@ function fromLocalInput(v: string): string | null {
             Текст
             <textarea class="input" rows="4" maxlength="1000" [(ngModel)]="a.text" name="a-text"></textarea>
           </label>
+          <div class="field wide-field">
+            Картинка (необязательно)
+            <app-image-field [value]="a.image" (changed)="a.image = $event" />
+          </div>
           <div class="grid">
             <label class="field">
               Кнопка (необязательно)

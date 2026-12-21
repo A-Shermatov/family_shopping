@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -31,6 +33,95 @@ class DismissedBlocksNotifier extends Notifier<Set<String>> {
 }
 
 final dismissedBlocksProvider = NotifierProvider<DismissedBlocksNotifier, Set<String>>(DismissedBlocksNotifier.new);
+
+/// Views and taps of banners for the admin panel's statistics («Дизайн» → «Статистика»).
+/// A view counts once a day per phone and banner; counts are sent in small batches.
+class UiStatsNotifier extends Notifier<void> {
+  static const _key = 'ui.seen';
+  final _queue = <Map<String, String>>[];
+  final _seenNow = <String>{};
+  Timer? _timer;
+
+  @override
+  void build() => ref.onDispose(() => _timer?.cancel());
+
+  String get _today => DateTime.now().toIso8601String().substring(0, 10);
+
+  bool _counts() => !ref.read(uiBundleProvider).preview; // an admin's draft preview isn't real traffic
+
+  void view(String screen, String blockId) {
+    if (!_counts()) return;
+    final mark = '$_today|$screen|$blockId';
+    if (!_seenNow.add(mark)) return;
+    final prefs = ref.read(sharedPrefsProvider);
+    final seen = (prefs.getStringList(_key) ?? const []).where((m) => m.startsWith('$_today|')).toList();
+    if (seen.contains(mark)) return;
+    prefs.setStringList(_key, [...seen, mark]);
+    _add(screen, blockId, 'view');
+  }
+
+  void tap(String screen, String blockId) {
+    if (_counts()) _add(screen, blockId, 'tap');
+  }
+
+  void _add(String screen, String blockId, String kind) {
+    if (_queue.length >= 200) return; // offline for long: drop rather than grow
+    _queue.add({'screen': screen, 'block_id': blockId, 'kind': kind});
+    _timer ??= Timer(const Duration(seconds: 10), flush);
+  }
+
+  Future<void> flush() async {
+    _timer = null;
+    while (_queue.isNotEmpty) {
+      final batch = _queue.take(50).toList();
+      try {
+        await ref.read(uiEventsSenderProvider)(batch);
+        _queue.removeRange(0, batch.length);
+      } catch (_) {
+        // Offline or signed out: try again with the next event.
+        return;
+      }
+    }
+  }
+}
+
+final uiStatsProvider = NotifierProvider<UiStatsNotifier, void>(UiStatsNotifier.new);
+
+/// Sends a batch of view/tap events (replaced in tests).
+final uiEventsSenderProvider = Provider<Future<void> Function(List<Map<String, String>> events)>(
+  (ref) => (events) => ref.read(apiClientProvider).post<Map<String, dynamic>>('/ui/events', {'events': events}),
+);
+
+/// Address of a picture uploaded in the admin panel.
+String uiImageUrl(WidgetRef ref, String key) => '${ref.watch(serverUrlProvider)}/ui/images/$key';
+
+/// A picture from the admin panel; nothing while it loads or when it can't be loaded.
+class UiImage extends ConsumerWidget {
+  const UiImage(this.imageKey, {super.key, this.height = 140, this.borderRadius = BorderRadius.zero});
+
+  final String imageKey;
+  final double height;
+  final BorderRadius borderRadius;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: Image.network(
+        uiImageUrl(ref, imageKey),
+        height: height,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        headers: const {'ngrok-skip-browser-warning': '1'},
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        frameBuilder: (_, child, frame, sync) => sync || frame != null ? child : SizedBox(height: height),
+      ),
+    );
+  }
+}
+
+final _imageKey = RegExp(r'^[0-9a-f]{64}\.(png|jpg|webp)$');
+String? uiImageKey(Object? v) => v is String && _imageKey.hasMatch(v) ? v : null;
 
 /// The person looking, for blocks meant only for some people.
 UiViewer uiViewer(WidgetRef ref) {
@@ -90,7 +181,7 @@ class UiSlot extends ConsumerWidget {
           for (var i = 0; i < blocks.length; i++) ...[
             if (i > 0) SizedBox(height: uiBlockGap(blocks[i].type)),
             switch (blocks[i].type) {
-              'banner' => UiBannerBlock(block: blocks[i], onAction: run),
+              'banner' => UiBannerBlock(block: blocks[i], onAction: run, screen: screenKey),
               'text' => UiTextBlock(block: blocks[i]),
               'spacer' => SizedBox(height: blocks[i].number('height', fallback: 12, max: 64).toDouble()),
               _ => const SizedBox.shrink(),
@@ -111,10 +202,13 @@ class UiSlot extends ConsumerWidget {
     };
 
 class UiBannerBlock extends ConsumerWidget {
-  const UiBannerBlock({super.key, required this.block, required this.onAction});
+  const UiBannerBlock({super.key, required this.block, required this.onAction, this.screen = 'personal_home'});
 
   final UiBlock block;
   final void Function(UiAction action) onAction;
+
+  /// For the statistics: which screen (or place) the banner is on.
+  final String screen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -128,6 +222,13 @@ class UiBannerBlock extends ConsumerWidget {
     final gradient = UiGradient.fromJson(block.props['gradient']);
     final tone = gradient != null ? (bg: gradient.from, fg: gradient.foreground) : _tone(c, block.text('tone'));
     final dismissible = block.flag('dismissible', fallback: true);
+    final image = uiImageKey(block.props['image']);
+    final stats = ref.read(uiStatsProvider.notifier);
+    WidgetsBinding.instance.addPostFrameCallback((_) => stats.view(screen, block.id));
+    void act(UiAction a) {
+      stats.tap(screen, block.id);
+      onAction(a);
+    }
 
     final content = Padding(
       padding: EdgeInsets.fromLTRB(14, 12, dismissible ? 4 : 14, 12),
@@ -157,7 +258,7 @@ class UiBannerBlock extends ConsumerWidget {
                         minimumSize: const Size(0, 32),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      onPressed: () => onAction(action),
+                      onPressed: () => act(action),
                       child: Text(button),
                     ),
                   ),
@@ -175,10 +276,20 @@ class UiBannerBlock extends ConsumerWidget {
       ),
     );
 
+    final body = image == null
+        ? content
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              UiImage(image, borderRadius: BorderRadius.vertical(top: Radius.circular(context.shape.card))),
+              content,
+            ],
+          );
     final radius = BorderRadius.circular(context.shape.card);
     final tappable = action != null && button == null
-        ? InkWell(borderRadius: radius, onTap: () => onAction(action), child: content)
-        : content;
+        ? InkWell(borderRadius: radius, onTap: () => act(action), child: body)
+        : body;
     if (gradient != null) {
       // Ink paints the gradient under the ripple, so a tap still shows.
       return Material(
