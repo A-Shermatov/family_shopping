@@ -39,6 +39,7 @@ class AdminUserOut(ApiModel):
     phone: str
     email: str | None
     name: str
+    gender: Literal["male", "female"] | None = None
     avatar_url: str | None
     is_platform_admin: bool
     is_blocked: bool

@@ -50,10 +50,14 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
     if (result.unavailable.isEmpty) {
       showMessage('Взято в работу: ${result.claimed.length}. Они в «Моём списке»');
     } else {
-      final who = result.unavailable.map((u) => u.$2?.displayName).whereType<String>().toSet().join(', ');
-      showMessage(
-        'Взято: ${result.claimed.length}. Ещё ${result.unavailable.length} уже ${who.isEmpty ? 'недоступны' : 'взял(а) $who'}',
-      );
+      final takers = {for (final p in result.unavailable.map((u) => u.$2).whereType<Person>()) p.id: p}.values.toList();
+      final who = takers.map((p) => p.displayName).join(', ');
+      final taken = takers.isEmpty
+          ? 'недоступны'
+          : takers.length == 1
+              ? '${takers.first.past('взял')} $who'
+              : 'взяли $who';
+      showMessage('Взято: ${result.claimed.length}. Ещё ${result.unavailable.length} уже $taken');
     }
   }
 

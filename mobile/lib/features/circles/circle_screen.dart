@@ -111,7 +111,7 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
       case 'block':
         await _block(circle, m);
       case 'remove':
-        if (await confirm(context, title: 'Исключить ${m.user.displayName}?', text: 'Взятые им позиции вернутся в общий список.', ok: 'Исключить', danger: true)) {
+        if (await confirm(context, title: 'Исключить ${m.user.displayName}?', text: 'Позиции, которые ${m.user.past('взял')} ${m.user.displayName}, вернутся в общий список.', ok: 'Исключить', danger: true)) {
           await _run(circle, () => _repo.remove(circle.id, uid), 'Участник исключён');
           invalidateItems(ref, circle.id);
         }

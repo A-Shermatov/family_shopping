@@ -74,6 +74,7 @@ type Status = 'active' | 'blocked' | 'admins' | null;
             <dl>
               <dt>Телефон</dt><dd>{{ phone(u.phone) }}</dd>
               <dt>Email</dt><dd>{{ u.email ?? '—' }}</dd>
+              <dt>Пол</dt><dd>{{ u.gender === 'male' ? 'Мужской' : u.gender === 'female' ? 'Женский' : 'Не указан' }}</dd>
               <dt>Был в сети</dt><dd>{{ when(u.last_seen_at) }}</dd>
             </dl>
             <h3>Круги</h3>

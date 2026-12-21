@@ -5,7 +5,7 @@ import aiomysql
 from app.core.db import execute, fetch_all, fetch_one, fetch_value, insert, placeholders
 
 USER_COLUMNS = (
-    "id, phone, phone_verified_at, email, name, avatar_url, password_hash, is_platform_admin, "
+    "id, phone, phone_verified_at, email, name, gender, avatar_url, password_hash, is_platform_admin, "
     "is_blocked, blocked_reason, token_version, theme, last_seen_at, created_at"
 )
 
@@ -26,26 +26,33 @@ async def get_many(conn: aiomysql.Connection, user_ids: list[int]) -> list[dict[
         return []
     return await fetch_all(
         conn,
-        f"SELECT id, name, avatar_url, phone, email FROM users WHERE id IN ({placeholders(user_ids)})",
+        f"SELECT id, name, gender, avatar_url, phone, email FROM users WHERE id IN ({placeholders(user_ids)})",
         tuple(user_ids),
     )
 
 
 async def create(
-    conn: aiomysql.Connection, *, phone: str, name: str, password_hash: str, email: str | None, verified: bool = True
+    conn: aiomysql.Connection,
+    *,
+    phone: str,
+    name: str,
+    password_hash: str,
+    email: str | None,
+    verified: bool = True,
+    gender: str | None = None,
 ) -> int:
     user_id = await insert(
         conn,
-        "INSERT INTO users (phone, phone_verified_at, email, name, password_hash) "
-        "VALUES (%s, IF(%s, NOW(6), NULL), %s, %s, %s)",
-        (phone, verified, email, name, password_hash),
+        "INSERT INTO users (phone, phone_verified_at, email, name, gender, password_hash) "
+        "VALUES (%s, IF(%s, NOW(6), NULL), %s, %s, %s, %s)",
+        (phone, verified, email, name, gender, password_hash),
     )
     await execute(conn, "INSERT INTO user_notification_settings (user_id) VALUES (%s)", (user_id,))
     return user_id
 
 
 async def update_profile(conn: aiomysql.Connection, user_id: int, fields: dict[str, Any]) -> None:
-    allowed = {"name", "email", "avatar_url", "theme"}
+    allowed = {"name", "gender", "email", "avatar_url", "theme"}
     cols = [k for k in fields if k in allowed]
     if not cols:
         return
@@ -189,7 +196,7 @@ async def search(
     total = await fetch_value(conn, f"SELECT COUNT(*) FROM users u WHERE {where_sql}", tuple(params))
     rows = await fetch_all(
         conn,
-        f"SELECT u.id, u.phone, u.email, u.name, u.avatar_url, u.is_platform_admin, u.is_blocked, "
+        f"SELECT u.id, u.phone, u.email, u.name, u.gender, u.avatar_url, u.is_platform_admin, u.is_blocked, "
         f"u.blocked_reason, u.last_seen_at, u.created_at "
         f"FROM users u WHERE {where_sql} ORDER BY u.id DESC LIMIT %s OFFSET %s",
         (*params, limit, offset),

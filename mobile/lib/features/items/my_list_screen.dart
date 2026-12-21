@@ -6,7 +6,9 @@ import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
+import '../../core/utils/grammar.dart';
 import '../../core/widgets/common.dart';
+import '../auth/auth_controller.dart';
 import '../circles/circles_data.dart';
 import 'add_item_sheet.dart';
 import 'item_details_sheet.dart';
@@ -37,6 +39,9 @@ class MyListScreen extends ConsumerWidget {
     final own = items.where((i) => i.status == 'assigned' && i.isPersonal).toList();
     final all = [...taken, ...own];
     final sum = all.fold<double>(0, (s, i) => s + (parseMoney(i.price) ?? 0));
+    final myGender = ref.watch(authControllerProvider).valueOrNull?.gender;
+    final bought = pastVerb('купил', myGender);
+    final boughtCap = pastVerb('Купил', myGender);
     final urgent = all.where((i) => i.isUrgent).length;
 
     Widget releaseButton(Item item) => IconButton.filledTonal(
@@ -146,10 +151,10 @@ class MyListScreen extends ConsumerWidget {
                 icon: const Icon(Icons.check_rounded),
                 label: Text(
                   all.isEmpty
-                      ? 'Купил без заявки — внести расход'
+                      ? '$boughtCap без заявки — внести расход'
                       : sum > 0
-                          ? 'Я купил — оформить · ≈ ${formatMoney(sum, compact: true)} ${currencyLabel(circle.currency)}'
-                          : 'Я купил — оформить расход',
+                          ? 'Я $bought — оформить · ≈ ${formatMoney(sum, compact: true)} ${currencyLabel(circle.currency)}'
+                          : 'Я $bought — оформить расход',
                 ),
               ),
             ),

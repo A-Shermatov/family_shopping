@@ -51,6 +51,7 @@ class AuthController extends AsyncNotifier<Me?> {
     required String name,
     required String password,
     String? email,
+    String? gender,
   }) async {
     final r = await _api.post<Map<String, dynamic>>('/auth/register', {
       'phone': phone,
@@ -58,6 +59,7 @@ class AuthController extends AsyncNotifier<Me?> {
       'name': name,
       'password': password,
       if (email != null && email.isNotEmpty) 'email': email,
+      if (gender != null) 'gender': gender,
     });
     await _signedIn(Tokens.fromJson(r));
   }

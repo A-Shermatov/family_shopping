@@ -10,6 +10,7 @@ import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/gender_picker.dart';
 import '../circles/circles_data.dart';
 import '../settings/server_sheet.dart';
 import 'auth_controller.dart';
@@ -198,6 +199,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _password = TextEditingController();
   final _password2 = TextEditingController();
   String? _sentTo;
+  String? _gender;
 
   @override
   void dispose() {
@@ -232,6 +234,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           autofillHints: const [AutofillHints.name],
           decoration: const InputDecoration(labelText: 'Как вас зовут'),
         ),
+        const SizedBox(height: 12),
+        GenderPicker(value: _gender, onChanged: (g) => setState(() => _gender = g)),
         const SizedBox(height: 12),
         PasswordField(controller: _password, label: 'Придумайте пароль', newPassword: true),
         const SizedBox(height: 12),
@@ -288,6 +292,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   name: _name.text.trim(),
                   password: _password.text,
                   email: _email.text.trim(),
+                  gender: _gender,
                 );
             },
           ),
@@ -326,6 +331,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 name: _name.text.trim(),
                 password: _password.text,
                 email: _email.text.trim(),
+                gender: _gender,
               );
           },
         ),

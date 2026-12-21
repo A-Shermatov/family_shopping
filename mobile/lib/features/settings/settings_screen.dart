@@ -9,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/ui_remote/ui_bundle.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/gender_picker.dart';
 import '../auth/auth_controller.dart';
 import 'server_sheet.dart';
 
@@ -23,6 +24,7 @@ class SettingsScreen extends ConsumerWidget {
   Future<void> _editProfile(BuildContext context, WidgetRef ref, Me me) async {
     final name = TextEditingController(text: me.name);
     final email = TextEditingController(text: me.email ?? '');
+    var gender = me.gender;
     await showAppSheet<void>(
       context,
       title: 'Профиль',
@@ -30,7 +32,11 @@ class SettingsScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextField(controller: name, decoration: const InputDecoration(labelText: 'Имя')),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
+          StatefulBuilder(
+            builder: (ctx, setSheet) => GenderPicker(value: gender, onChanged: (g) => setSheet(() => gender = g)),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: email,
             keyboardType: TextInputType.emailAddress,
@@ -41,7 +47,11 @@ class SettingsScreen extends ConsumerWidget {
             label: 'Сохранить',
             onPressed: () async {
               if (name.text.trim().isEmpty) throw const ApiError('validation', 'Введите имя');
-              await ref.read(authControllerProvider.notifier).updateProfile({'name': name.text.trim(), 'email': email.text.trim()});
+              await ref.read(authControllerProvider.notifier).updateProfile({
+                'name': name.text.trim(),
+                'email': email.text.trim(),
+                'gender': gender,
+              });
               if (ctx.mounted) Navigator.pop(ctx);
             },
           ),
