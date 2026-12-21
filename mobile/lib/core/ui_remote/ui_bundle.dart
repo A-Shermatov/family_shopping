@@ -167,24 +167,58 @@ class UiBundleNotifier extends Notifier<UiBundle> {
   DateTime? _lastFetch;
   String? _lastBody;
 
+  /// One request at a time. Two publications a second apart send two «ui» messages; with two
+  /// requests in flight the older answer could arrive last and put the older design back.
+  Future<void>? _running;
+  bool _again = false;
+
+  /// Bumped when the provider rebuilds (preview switched, another server): late answers are dropped.
+  int _generation = 0;
+
   @override
   UiBundle build() {
     final repo = ref.watch(uiRepositoryProvider);
     ref.watch(uiPreviewProvider);
+    _generation++;
     _lastFetch = null;
     _lastBody = null;
+    _running = null;
+    _again = false;
     scheduleMicrotask(refresh);
     return repo.cached() ?? UiBundle.builtIn;
   }
 
   /// Asks the server for a newer bundle (cheap: 304 when nothing changed).
-  Future<void> refresh({bool force = false}) async {
+  /// An ask during a request runs once more right after it, so the newest design always wins.
+  Future<void> refresh({bool force = false}) {
     final now = DateTime.now();
-    if (!force && _lastFetch != null && now.difference(_lastFetch!) < _minInterval) return;
+    if (!force && _lastFetch != null && now.difference(_lastFetch!) < _minInterval) return _running ?? Future.value();
     _lastFetch = now;
+    final running = _running;
+    if (running != null) {
+      _again = true;
+      return running;
+    }
+    final generation = _generation;
+    late final Future<void> run;
+    run = _loop(generation).whenComplete(() {
+      if (identical(_running, run)) _running = null;
+    });
+    return _running = run;
+  }
+
+  Future<void> _loop(int generation) async {
+    do {
+      _again = false;
+      await _fetchOnce(generation);
+    } while (_again && generation == _generation);
+  }
+
+  Future<void> _fetchOnce(int generation) async {
     if (ref.read(uiPreviewProvider)) {
       try {
         final data = await ref.read(apiClientProvider).get<Map<String, dynamic>>('/platform-admin/ui/preview-bundle');
+        if (generation != _generation) return;
         final body = jsonEncode(data);
         if (body != _lastBody) {
           _lastBody = body;
@@ -196,7 +230,7 @@ class UiBundleNotifier extends Notifier<UiBundle> {
       return;
     }
     final fresh = await ref.read(uiRepositoryProvider).fetch();
-    if (fresh != null) state = fresh;
+    if (fresh != null && generation == _generation) state = fresh;
   }
 }
 
