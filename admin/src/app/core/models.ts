@@ -142,10 +142,19 @@ export interface ThemeRadius {
   sheet: number;
 }
 
+/** Two colours and a CSS angle (0 = bottom to top, 90 = left to right). */
+export interface UiGradient {
+  from: string;
+  to: string;
+  angle?: number;
+}
+
 export interface ThemeDoc {
   font: string;
   radius: ThemeRadius;
   colors: { light: Record<string, string>; dark: Record<string, string> };
+  /** Colours drawn as a gradient; for now only `hero`. */
+  gradients?: { light: Record<string, UiGradient>; dark: Record<string, UiGradient> };
 }
 
 export type UiAction =
