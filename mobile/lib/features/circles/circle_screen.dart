@@ -172,7 +172,7 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
             ref.invalidate(myInviteProvider(circle.id));
           },
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 120),
+            padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance(context) + 32),
             children: [
               Row(
                 children: [
@@ -279,7 +279,7 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                     leading: Icon(Icons.how_to_reg_outlined, color: c.warnInk),
                     title: Text('Заявки на вступление: $pending', style: TextStyle(color: c.warnInk, fontWeight: FontWeight.w800)),
                     trailing: Icon(Icons.chevron_right_rounded, color: c.warnInk),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const JoinRequestsScreen())),
+                    onTap: () => pushOverMenu<void>(context, (_) => const JoinRequestsScreen()),
                   ),
                 ),
               ],
@@ -293,7 +293,7 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                       title: const Text('Повторяющиеся покупки', style: TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: Text('Хлеб каждый день, интернет раз в месяц', style: TextStyle(color: c.muted, fontSize: 12.5)),
                       trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RecurringScreen())),
+                      onTap: () => pushOverMenu<void>(context, (_) => const RecurringScreen()),
                     ),
                     if (circle.trackBalances || circle.isOwner)
                       ListTile(
@@ -304,7 +304,7 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                           style: TextStyle(color: c.muted, fontSize: 12.5),
                         ),
                         trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BalancesScreen())),
+                        onTap: () => pushOverMenu<void>(context, (_) => const BalancesScreen()),
                       ),
                   ],
                 ),

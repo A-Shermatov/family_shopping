@@ -59,7 +59,7 @@ class _MyReportScreenState extends ConsumerState<MyReportScreen> {
         final maxCat = s.categories.fold<double>(1, (m, x) => (parseMoney(x.spent) ?? 0) > m ? parseMoney(x.spent)! : m);
 
         return ListView(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, widget.pushed ? 32 : 120),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, bottomClearance(context) + 32),
           children: [
             const UiSlot('reports_top'), // banners from the admin panel, if any
             SegmentedButton<bool>(

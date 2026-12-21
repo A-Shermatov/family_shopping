@@ -59,7 +59,7 @@ class MyListScreen extends ConsumerWidget {
             RefreshIndicator(
               onRefresh: () => ref.refresh(myItemsProvider(circle.id).future),
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 190),
+                padding: EdgeInsets.fromLTRB(16, 18, 16, bottomClearance(context) + 100),
                 children: [
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -145,7 +145,7 @@ class MyListScreen extends ConsumerWidget {
             Positioned(
               left: 16,
               right: 16,
-              bottom: 98,
+              bottom: bottomClearance(context) + 12,
               child: FilledButton.icon(
                 onPressed: () => context.push('/checkout'),
                 icon: const Icon(Icons.check_rounded),
