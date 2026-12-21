@@ -113,6 +113,17 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
   archived: { label: 'В истории', cls: 'neutral' },
 };
 
+/** The draft to continue: the most recently saved one, unless the last publication came after it.
+ * An older draft is a leftover; opening it would publish an old look on top of the newer one. */
+export function workingDraft(versions: UiVersion[], published: UiVersion | undefined): UiVersion | null {
+  const time = (iso: string) => Date.parse(iso) || 0;
+  const drafts = versions.filter((v) => v.status === 'draft').sort((a, b) => time(b.updated_at) - time(a.updated_at));
+  const newest = drafts[0];
+  if (!newest) return null;
+  if (published?.published_at && time(newest.updated_at) < time(published.published_at)) return null;
+  return newest;
+}
+
 /** «Sent to 3 open apps»: so it is clear whether phones heard about it at once. */
 function publishReach(n: number | null | undefined): string {
   if (!n) return 'Открытых приложений сейчас нет: телефоны получат дизайн, когда приложение откроют.';
@@ -517,8 +528,8 @@ export class DesignPage {
       .then(([meta, versions]) => {
         this.meta.set(meta);
         this.versions.set(versions);
-        const draft = versions.find((v) => v.status === 'draft');
         const published = versions.find((v) => v.status === 'published');
+        const draft = workingDraft(versions, published);
         if (draft) this.edit(draft);
         else this.startFrom(published ?? null);
       })
