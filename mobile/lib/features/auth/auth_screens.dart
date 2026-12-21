@@ -35,7 +35,7 @@ class _AuthLayout extends StatelessWidget {
             Container(
               width: 56,
               height: 56,
-              decoration: BoxDecoration(color: c.acc, borderRadius: BorderRadius.circular(18)),
+              decoration: BoxDecoration(color: c.acc, borderRadius: BorderRadius.circular(context.shape.cardLike(18))),
               child: Icon(Icons.receipt_long_outlined, color: c.accFg, size: 28),
             ),
             const SizedBox(height: 20),

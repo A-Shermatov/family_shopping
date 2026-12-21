@@ -130,7 +130,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
-                  decoration: BoxDecoration(color: c.acc, borderRadius: BorderRadius.circular(22)),
+                  decoration: BoxDecoration(color: c.acc, borderRadius: BorderRadius.circular(context.shape.cardLike(22))),
                   child: Row(
                     children: [
                       Expanded(
@@ -221,7 +221,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
                 tooltip: 'Добавить',
                 backgroundColor: c.acc,
                 foregroundColor: c.accFg,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(20))),
                 onPressed: () => _addMenu(circle),
                 child: const Icon(Icons.add_rounded, size: 28),
               ),
@@ -404,7 +404,7 @@ class _Hero extends ConsumerWidget {
     final title = sum > 0 ? '$count поз. · ≈ ${formatMoney(sum, compact: true)} ${currencyLabel(currency)}' : '$count поз.';
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: c.heroBox(24),
+      decoration: c.heroBox(context.shape.cardLike(24)),
       child: Stack(
         children: [
           Positioned(
@@ -487,7 +487,7 @@ class _MenuRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       onTap: onTap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
       leading: Container(
         width: 44,
         height: 44,

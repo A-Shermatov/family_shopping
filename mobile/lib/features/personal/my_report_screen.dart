@@ -75,7 +75,7 @@ class _MyReportScreenState extends ConsumerState<MyReportScreen> {
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-              decoration: c.heroBox(24),
+              decoration: c.heroBox(context.shape.cardLike(24)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

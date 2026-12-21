@@ -96,7 +96,7 @@ class HomeShell extends ConsumerWidget {
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
             color: c.card,
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(context.shape.cardLike(24)),
             boxShadow: [BoxShadow(color: c.shadow, blurRadius: 32, offset: const Offset(0, 12))],
           ),
           child: Row(
@@ -140,9 +140,9 @@ class _Tab extends StatelessWidget {
       label: label,
       child: Material(
         color: selected ? c.accSoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
           onTap: onTap,
           child: Stack(
             alignment: Alignment.center,

@@ -80,9 +80,9 @@ class QuickButtonsGrid extends ConsumerWidget {
                   label: 'Записать ${q.title}, ${formatMoney(q.amount, compact: true)} ${currencyLabel(circle.currency)}',
                   child: Material(
                     color: c.card,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
                       onTap: () => _use(ref, q),
                       onLongPress: () => _remove(context, ref, q),
                       child: Padding(
@@ -110,9 +110,9 @@ class QuickButtonsGrid extends ConsumerWidget {
             if (buttons.length < 12)
               Material(
                 color: Colors.transparent,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: c.line, width: 1.5)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(18)), side: BorderSide(color: c.line, width: 1.5)),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
                   onTap: () => showAddQuickButton(context, circle),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,

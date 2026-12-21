@@ -96,6 +96,12 @@ void main() {
         const BorderRadius.vertical(top: Radius.circular(12)));
   });
 
+  test('card-like surfaces follow «Карточки»: 0 is square everywhere', () {
+    expect(const AppShape(card: 0).cardLike(24), 0);
+    expect(const AppShape().cardLike(18), 18); // the built-in look stays as it was
+    expect(const AppShape(card: 30).cardLike(24), 36);
+  });
+
   group('gradients', () {
     test('the hero card gets a gradient only in the mode it was set for', () {
       final tokens = ThemeTokens.fromJson({

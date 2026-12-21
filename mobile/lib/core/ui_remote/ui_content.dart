@@ -53,7 +53,7 @@ class UiNoticeBar extends ConsumerWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: EdgeInsets.fromLTRB(14, 8, notice.dismissible ? 4 : 14, 8),
-      decoration: BoxDecoration(color: colors.bg, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(color: colors.bg, borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
       child: Row(
         children: [
           Icon(Icons.campaign_outlined, size: 18, color: colors.fg),
@@ -207,7 +207,7 @@ class _UiPromptsState extends ConsumerState<UiPrompts> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (image != null) ...[
-                UiImage(image, height: 160, borderRadius: BorderRadius.circular(16)),
+                UiImage(image, height: 160, borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
                 const SizedBox(height: 12),
               ],
               if (text != null) Text(text, style: TextStyle(color: c.text)),
