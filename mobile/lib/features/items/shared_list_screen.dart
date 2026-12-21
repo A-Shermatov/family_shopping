@@ -126,7 +126,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
   Widget _selectionBar(AppColors c, Circle circle) {
     return SafeArea(
               child: Container(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 92),
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
                   decoration: BoxDecoration(color: c.acc, borderRadius: BorderRadius.circular(22)),
@@ -215,7 +215,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
     return Scaffold(
       floatingActionButton: _selected.isEmpty
           ? Padding(
-              padding: const EdgeInsets.only(bottom: 84),
+              padding: EdgeInsets.only(bottom: fabLift(context)),
               child: FloatingActionButton(
                 tooltip: 'Добавить',
                 backgroundColor: c.acc,
@@ -233,7 +233,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
         child: RefreshIndicator(
           onRefresh: () => ref.refresh(sharedItemsProvider(circle.id).future),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 180),
+            padding: EdgeInsets.fromLTRB(16, 12, 16, bottomClearance(context) + 90),
             children: [
               Row(
                 children: [

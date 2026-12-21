@@ -59,7 +59,7 @@ class BalancesScreen extends ConsumerWidget {
           loading: () => const LoadingView(),
           error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(balancesProvider(circle.id))),
           data: (b) => ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+            padding: EdgeInsets.fromLTRB(16, 8, 16, bottomClearance(context) + 90),
             children: [
               if (!b.enabled) ...[
                 Text(

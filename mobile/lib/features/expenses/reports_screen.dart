@@ -77,7 +77,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ref.invalidate(expensesListProvider((circle.id, _range)));
           },
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 120),
+            padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance(context) + 32),
             children: [
               Row(
                 children: [
@@ -119,9 +119,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     title: const Text('Мои расходы', style: TextStyle(fontWeight: FontWeight.w800)),
                     subtitle: const Text('Личное + моя доля во всех кругах'),
                     trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const MyReportScreen(pushed: true)),
-                    ),
+                    onTap: () => pushOverMenu<void>(context, (_) => const MyReportScreen(pushed: true)),
                   ),
                 ),
               ),

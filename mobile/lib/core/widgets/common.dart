@@ -302,11 +302,25 @@ class _BusyButtonState extends State<BusyButton> {
   }
 }
 
+/// Height the floating bottom menu takes over a tab's screen, system navigation bar and
+/// «Нет связи» line included. Outside the tabs it is only the system bar. Content and buttons
+/// at the bottom of a screen keep this much clear, so no phone hides them under the menu.
+double bottomClearance(BuildContext context) => MediaQuery.paddingOf(context).bottom;
+
+/// Bottom padding for a tab's floating button: just above the menu (the button keeps its own 16).
+double fabLift(BuildContext context) => (bottomClearance(context) - 8).clamp(0, double.infinity).toDouble();
+
+/// Opens a detail screen over the whole app (the bottom menu hides), so its buttons stay visible.
+Future<T?> pushOverMenu<T>(BuildContext context, WidgetBuilder builder) =>
+    Navigator.of(context, rootNavigator: true).push<T>(MaterialPageRoute<T>(builder: builder));
+
 /// Bottom sheet for menus and pickers: never taller than the screen, scrolls
 /// when it has many rows, and keeps clear of the system navigation bar.
 Future<T?> showMenuSheet<T>(BuildContext context, {required WidgetBuilder builder}) {
   return showModalBottomSheet<T>(
     context: context,
+    // Above the app's bottom menu: from a tab's own navigator the sheet would slide under it.
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
@@ -323,6 +337,8 @@ Future<T?> showMenuSheet<T>(BuildContext context, {required WidgetBuilder builde
 Future<T?> showAppSheet<T>(BuildContext context, {required String title, required Widget Function(BuildContext) builder}) {
   return showModalBottomSheet<T>(
     context: context,
+    // Above the app's bottom menu: from a tab's own navigator the sheet would slide under it.
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (ctx) => Padding(

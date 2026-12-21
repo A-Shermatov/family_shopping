@@ -68,7 +68,7 @@ class PersonalHomeScreen extends ConsumerWidget {
       floatingActionButton: screen.fab.isEmpty
           ? null
           : Padding(
-              padding: const EdgeInsets.only(bottom: 84),
+              padding: EdgeInsets.only(bottom: fabLift(context)),
               child: UiFabRow(buttons: screen.fab, onAction: run, heroPrefix: 'personal'),
             ),
       body: SafeArea(
@@ -83,7 +83,7 @@ class PersonalHomeScreen extends ConsumerWidget {
             await ref.read(recentExpensesProvider(circle.id).future);
           },
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 170),
+            padding: EdgeInsets.fromLTRB(16, 12, 16, bottomClearance(context) + 80),
             children: [
               for (var i = 0; i < blocks.length; i++) ...[
                 if (i > 0) SizedBox(height: uiBlockGap(blocks[i].type)),

@@ -75,7 +75,7 @@ class RecurringScreen extends ConsumerWidget {
           loading: () => const LoadingView(),
           error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(recurringProvider(circle.id))),
           data: (rules) => ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            padding: EdgeInsets.fromLTRB(16, 8, 16, bottomClearance(context) + 32),
             children: [
               Text(
                 'Хлеб каждый день, интернет раз в месяц… Позиция сама появляется в списке в нужный день, '

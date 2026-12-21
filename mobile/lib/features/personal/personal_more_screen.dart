@@ -30,7 +30,7 @@ class PersonalMoreScreen extends ConsumerWidget {
     return SafeArea(
       bottom: false,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
+        padding: EdgeInsets.fromLTRB(16, 12, 16, bottomClearance(context) + 32),
         children: [
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 4),
