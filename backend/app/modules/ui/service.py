@@ -28,6 +28,7 @@ from app.modules.ui.schemas import (
     SCHEMA_VERSION,
     SCREENS_SINCE,
     FontName,
+    GradientToken,
     IconName,
     OpenUrlAction,
     Route,
@@ -57,21 +58,27 @@ class _Cached:
 
 # One cached bundle per kind of app: an older app gets only what it understands.
 _cache: dict[int, _Cached] = {}
+# Bumped on every publication. A request that read the database before the publication
+# and finishes after it must not put the old bundle back into the cache.
+_generation = 0
 
 
 def forget_cache() -> None:
+    global _generation
+    _generation += 1
     _cache.clear()
 
 
-async def announce_published(revision: int) -> None:
-    """Tell every open app at once; phones in the background check when they come back."""
+async def announce_published(revision: int) -> int:
+    """Tell every open app at once; phones in the background check when they come back.
+    Returns how many open apps were told."""
     forget_cache()
-    await hub.broadcast({"type": "ui", "revision": revision})
+    return await hub.broadcast({"type": "ui", "revision": revision})
 
 
-async def announce_draft() -> None:
-    """Admins who preview drafts on their phone see the change right away."""
-    await hub.broadcast({"type": "ui", "draft": True}, admins_only=True)
+async def announce_draft() -> int:
+    """Admins' phones: the ones previewing drafts show the change right away, the others offer to."""
+    return await hub.broadcast({"type": "ui", "draft": True}, admins_only=True)
 
 
 def _parse_body(raw: Any) -> UiBody:
@@ -126,20 +133,35 @@ async def bundle(client_schema: int = 1) -> tuple[bytes, str]:
     cached = _cache.get(level)
     if cached is not None and time.monotonic() - cached.loaded_at < CACHE_SECONDS:
         return cached.body, cached.etag
+    generation = _generation
     async with db.connection() as conn:
         row = await repo.published(conn)
     raw, etag = _encode(row, level=level)
-    _cache[level] = _Cached(raw, etag)
+    if generation == _generation:
+        _cache[level] = _Cached(raw, etag)
     return raw, etag
 
 
 async def preview_bundle() -> dict[str, Any]:
-    """For platform admins: the newest draft as the app would get it (or the published one)."""
+    """For platform admins: the draft being worked on, as the app would get it.
+
+    A draft older than the last publication is a leftover (the work went on in another one,
+    or was published): then the published version is shown, else the phone would show an
+    old look right after a publication."""
     async with db.connection() as conn:
-        row = await repo.newest_draft(conn) or await repo.published(conn)
+        draft = await repo.newest_draft(conn)
+        published = await repo.published(conn)
+    row = draft
+    if draft is None or (
+        published is not None
+        and published["published_at"] is not None
+        and draft["updated_at"] < published["published_at"]
+    ):
+        row = published
     raw, _ = _encode(row, level=SCHEMA_VERSION)
     data = json.loads(raw)
     data["preview"] = True
+    data["draft"] = row is not None and row is draft
     return data
 
 
@@ -151,6 +173,7 @@ def meta() -> UiMeta:
         schema_version=SCHEMA_VERSION,
         fonts=list(get_args(FontName)),
         color_tokens=list(DEFAULT_COLORS["light"]),
+        gradient_tokens=list(get_args(GradientToken)),
         defaults=DEFAULT_COLORS,
         radius_defaults=ThemeRadius(),
         block_types=BLOCK_TYPES,

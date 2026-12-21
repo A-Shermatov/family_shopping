@@ -2,8 +2,9 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { AdminApi } from '../../core/api.service';
-import { ThemeRadius, UiBody, UiMeta, UiNav, UiNavTab, UiScreen, UiVersion } from '../../core/models';
+import { ThemeRadius, UiBody, UiGradient, UiMeta, UiNav, UiNavTab, UiScreen, UiVersion } from '../../core/models';
 import { Toasts, formatDateTime } from '../../core/ui';
+import { GradientFieldComponent, PipetteComponent, canPickFromScreen, gradientCss } from './color-tools';
 import { ICON_LABELS, ScreenEditorComponent } from './screen-editor.component';
 
 type Mode = 'light' | 'dark';
@@ -112,10 +113,21 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
   archived: { label: 'В истории', cls: 'neutral' },
 };
 
+/** «Sent to 3 open apps»: so it is clear whether phones heard about it at once. */
+function publishReach(n: number | null | undefined): string {
+  if (!n) return 'Открытых приложений сейчас нет: телефоны получат дизайн, когда приложение откроют.';
+  return `Сразу применится в открытых приложениях: ${n}.`;
+}
+
+function draftReach(n: number | null | undefined): string {
+  if (!n) return 'Ваше приложение сейчас не на связи: черновик подтянется, когда его откроете.';
+  return 'На телефоне администратора он появится сразу, если включён «Черновик дизайна» в настройках.';
+}
+
 /** The app's theme (colours, font, corner radii), published to every phone. */
 @Component({
   selector: 'app-design',
-  imports: [FormsModule, ScreenEditorComponent],
+  imports: [FormsModule, ScreenEditorComponent, PipetteComponent, GradientFieldComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -292,10 +304,18 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
                     <small class="muted">{{ t }}</small>
                   </div>
                   <input class="input hex" [class.bad]="!valid(value(t))" [value]="value(t)" (change)="typeColor(t, $any($event.target).value)" [attr.aria-label]="label(t) + ', код'" />
+                  <app-pipette (picked)="pickColor(t, $event)" />
                   <button type="button" class="btn ghost small" [disabled]="!isChanged(t)" (click)="reset(t)">Сбросить</button>
                 </div>
               }
             </div>
+            @if (!canPick) {
+              <p class="muted small">Пипетка, чтобы взять цвет прямо с экрана, работает в Chrome и Edge на компьютере.</p>
+            }
+
+            <h3>Градиент: {{ mode() === 'light' ? 'светлая тема' : 'тёмная тема' }}</h3>
+            <p class="muted small">Большие цветные карточки (сумма за месяц, отчёты, список) вместо одного цвета «{{ label('hero') }}». Приложения, обновлённые до этой версии, покажут градиент, остальные останутся с обычным цветом.</p>
+            <app-gradient-field label="Большая карточка градиентом" [value]="heroGradient()" [start]="value('hero').slice(0, 7)" (changed)="setGradient('hero', $event)" />
 
           </div>
           }
@@ -306,7 +326,7 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
               <h2>Предпросмотр</h2>
               <p class="muted small">Примерно, как в приложении. Шрифт показывается, только если он есть на этом компьютере.</p>
               <div class="phone" [style.background]="c('bg')" [style.color]="c('text')" [style.font-family]="fontFamily()">
-                <div class="hero" [style.background]="c('hero')" [style.color]="c('heroFg')" [style.border-radius.px]="radius().card + 4">
+                <div class="hero" [style.background]="heroBackground()" [style.color]="c('heroFg')" [style.border-radius.px]="radius().card + 4">
                   <small [style.color]="c('heroMuted')">Потрачено в декабре</small>
                   <b>1 240,00 сом.</b>
                   <span class="chip" [style.background]="c('heroChip')">из 2 000</span>
@@ -384,7 +404,7 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
     .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
     .radii { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
     .tokens { display: flex; flex-direction: column; gap: 6px; }
-    .token { display: grid; grid-template-columns: 44px 1fr 130px auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 12px; }
+    .token { display: grid; grid-template-columns: 44px 1fr 130px auto auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 12px; }
     .token.changed { background: var(--acc-soft); }
     .token input[type='color'] { width: 40px; height: 36px; border: 1px solid var(--line); border-radius: 10px; padding: 2px; background: var(--card); cursor: pointer; }
     .token-text { display: flex; flex-direction: column; min-width: 0; }
@@ -447,6 +467,13 @@ export class DesignPage {
   readonly radius = signal<ThemeRadius>({ card: 20, field: 14, button: 18, sheet: 30 });
   /** Only the colours changed from the app's built-in ones. */
   readonly colors = signal<{ light: Record<string, string>; dark: Record<string, string> }>({ light: {}, dark: {} });
+  readonly gradients = signal<{ light: Record<string, UiGradient>; dark: Record<string, UiGradient> }>({ light: {}, dark: {} });
+  readonly canPick = canPickFromScreen;
+  readonly heroGradient = computed(() => this.gradients()[this.mode()]['hero'] ?? null);
+  readonly heroBackground = computed(() => {
+    const g = this.heroGradient();
+    return g ? gradientCss(g) : this.c('hero');
+  });
 
   readonly fontFamily = computed(() => {
     const name = FONT_LABELS[this.font()]?.split(' (')[0] ?? 'Manrope';
@@ -568,13 +595,25 @@ export class DesignPage {
     });
   }
 
+  setGradient(token: string, g: UiGradient | null): void {
+    const mode = this.mode();
+    this.gradients.update((all) => {
+      const next = { ...all[mode] };
+      if (g) next[token] = g;
+      else delete next[token];
+      return { ...all, [mode]: next };
+    });
+  }
+
   setRadius(key: keyof ThemeRadius, value: number | string): void {
     const n = Math.max(0, Math.min(40, Math.round(Number(value) || 0)));
     this.radius.update((r) => ({ ...r, [key]: n }));
   }
 
   private body(): UiBody {
-    const body: UiBody = { theme: { font: this.font(), radius: this.radius(), colors: this.colors() } };
+    const body: UiBody = {
+      theme: { font: this.font(), radius: this.radius(), colors: this.colors(), gradients: this.gradients() },
+    };
     if (Object.keys(this.screens).length) body.screens = this.screens;
     if (this.nav.personal || this.nav.family) body.nav = this.nav;
     const domains = this.linkDomains
@@ -644,6 +683,8 @@ export class DesignPage {
     this.font.set(body?.theme.font ?? 'manrope');
     this.radius.set({ ...(m?.radius_defaults ?? this.radius()), ...(body?.theme.radius ?? {}) });
     this.colors.set({ light: { ...(body?.theme.colors.light ?? {}) }, dark: { ...(body?.theme.colors.dark ?? {}) } });
+    const g = body?.theme.gradients;
+    this.gradients.set({ light: { ...(g?.light ?? {}) }, dark: { ...(g?.dark ?? {}) } });
     this.screens = structuredClone(body?.screens ?? {});
     this.nav = structuredClone(body?.nav ?? {});
     this.linkDomains = (body?.link_domains ?? []).join(', ');
@@ -681,9 +722,10 @@ export class DesignPage {
   async save(): Promise<void> {
     this.busy.set(true);
     try {
-      if (await this.persist()) {
+      const saved = await this.persist();
+      if (saved) {
         await this.refresh();
-        this.toasts.show('Черновик сохранён');
+        this.toasts.show(`Черновик сохранён. ${draftReach(saved.delivered)}`);
       }
     } catch (e) {
       this.toasts.error(e);
@@ -703,7 +745,7 @@ export class DesignPage {
       this.draftId.set(null);
       await this.refresh();
       this.startFrom(published);
-      this.toasts.show(`Опубликовано: ревизия ${published.revision}`);
+      this.toasts.show(`Опубликовано: ревизия ${published.revision}. ${publishReach(published.delivered)}`);
     } catch (e) {
       this.toasts.error(e);
     } finally {

@@ -247,6 +247,83 @@ async def test_preview_bundle_shows_the_newest_draft_to_admins_only(make_user, c
     assert public["screens"] == {}
 
 
+async def test_preview_after_a_publication_shows_it_not_an_older_draft(make_user):
+    admin = await _admin(make_user)
+    leftover = (await admin.post("/platform-admin/ui/versions", json={"body": {"theme": {"font": "nunito"}}})).json()
+    work = (await admin.post("/platform-admin/ui/versions", json={"body": {"theme": {"font": "rubik"}}})).json()
+    preview = (await admin.get("/platform-admin/ui/preview-bundle")).json()
+    assert preview["theme"]["font"] == "rubik"
+    assert preview["draft"] is True
+
+    await admin.post(f"/platform-admin/ui/versions/{work['id']}/publish")
+    # The old draft is still there, but the phone must show what was just published.
+    preview = (await admin.get("/platform-admin/ui/preview-bundle")).json()
+    assert preview["theme"]["font"] == "rubik"
+    assert preview["revision"] == 1
+    assert preview["draft"] is False
+
+    # Work goes on in the old draft again: now it is the newest thing to preview.
+    await admin.put(f"/platform-admin/ui/versions/{leftover['id']}", json={"body": {"theme": {"font": "inter"}}})
+    preview = (await admin.get("/platform-admin/ui/preview-bundle")).json()
+    assert preview["theme"]["font"] == "inter"
+    assert preview["draft"] is True
+
+
+async def test_a_slow_request_does_not_cache_the_old_bundle_after_a_publication(monkeypatch):
+    from app.modules.ui import repository, service
+
+    real_published = repository.published
+
+    async def published_then_publication(conn):
+        row = await real_published(conn)
+        service.forget_cache()  # a publication lands while this request is still busy
+        return row
+
+    monkeypatch.setattr(repository, "published", published_then_publication)
+    await service.bundle(3)
+    # What it read is already old: the next request must ask the database again.
+    assert 3 not in service._cache
+    monkeypatch.setattr(repository, "published", real_published)
+    await service.bundle(3)
+    assert 3 in service._cache
+
+
+async def test_gradients_for_the_hero_card_and_banners(make_user, client):
+    admin = await _admin(make_user)
+    gradient = {"from": "#0F8A5F", "to": "#2B6CB0", "angle": 90}
+    banner = {
+        "id": "promo",
+        "type": "banner",
+        "props": {"title": "Скидки", "gradient": {"from": "#FF7A59", "to": "#FFC15E"}},
+    }
+    body = {
+        "theme": {"gradients": {"light": {"hero": gradient}}},
+        "screens": {"personal_home": {"blocks": [banner]}},
+    }
+    r = await admin.post("/platform-admin/ui/versions", json={"body": body})
+    assert r.status_code == 201, r.text
+    await admin.post(f"/platform-admin/ui/versions/{r.json()['id']}/publish")
+
+    bundle = (await client.get("/ui/bundle", headers={"X-UI-Schema": "3"})).json()
+    assert bundle["theme"]["gradients"]["light"]["hero"] == gradient
+    assert bundle["screens"]["personal_home"]["blocks"][0]["props"]["gradient"] == {
+        "from": "#FF7A59",
+        "to": "#FFC15E",
+        "angle": 135,
+    }
+
+    bad = [
+        {"theme": {"gradients": {"light": {"hero": {**gradient, "angle": 360}}}}},
+        {"theme": {"gradients": {"light": {"card": gradient}}}},  # only the hero card for now
+        {"theme": {"gradients": {"dark": {"hero": {"from": "red", "to": "#000000"}}}}},
+    ]
+    for b in bad:
+        r = await admin.post("/platform-admin/ui/versions", json={"body": b})
+        assert r.status_code == 422, b
+    meta = (await admin.get("/platform-admin/ui/meta")).json()
+    assert meta["gradient_tokens"] == ["hero"]
+
+
 async def test_meta_gives_the_editor_its_choices(make_user):
     admin = await _admin(make_user)
     meta = (await admin.get("/platform-admin/ui/meta")).json()
@@ -301,7 +378,8 @@ async def test_open_apps_hear_about_a_new_design_at_once(make_user):
         await admin.put(f"/platform-admin/ui/versions/{version_id}", json={"body": {"theme": {"font": "rubik"}}})
         assert len(ui_messages(admin_conn)) == 2
 
-        await admin.post(f"/platform-admin/ui/versions/{version_id}/publish")
+        r = await admin.post(f"/platform-admin/ui/versions/{version_id}/publish")
+        assert r.json()["delivered"] == 2  # the admin panel says how many open apps were told
         assert ui_messages(user_conn) == [{"type": "ui", "revision": 1}]
         assert ui_messages(admin_conn)[-1] == {"type": "ui", "revision": 1}
     finally:

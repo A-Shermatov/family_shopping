@@ -1,7 +1,8 @@
 import { Component, input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { ThemeRadius, UiAction, UiBlock, UiFab, UiMeta, UiScreen } from '../../core/models';
+import { ThemeRadius, UiAction, UiBlock, UiFab, UiGradient, UiMeta, UiScreen } from '../../core/models';
+import { GradientFieldComponent, gradientCss, gradientText } from './color-tools';
 
 export const BLOCK_LABELS: Record<string, string> = {
   circle_header: 'Шапка: переключатель круга и месяц',
@@ -84,7 +85,7 @@ const KIND_LABELS: [string, string][] = [
 /** The «Обзор» screen of «Моё» as a list of blocks, with a rough preview. */
 @Component({
   selector: 'app-screen-editor',
-  imports: [FormsModule],
+  imports: [FormsModule, GradientFieldComponent],
   template: `
     <div class="row">
       <div class="card wide">
@@ -137,6 +138,9 @@ const KIND_LABELS: [string, string][] = [
                         }
                       </select>
                     </label>
+                    <div class="field wide-field">
+                      <app-gradient-field label="Свой фон градиентом (вместо цвета)" [value]="prop(b, 'gradient', null)" [start]="tone(prop(b, 'tone', 'accent')).bg" (changed)="setProp(b, 'gradient', $event)" />
+                    </div>
                     <label class="field">
                       Иконка
                       <select class="input" [ngModel]="prop(b, 'icon', '')" (ngModelChange)="setProp(b, 'icon', $event || null)" [name]="'ic' + i">
@@ -309,7 +313,7 @@ const KIND_LABELS: [string, string][] = [
                     </div>
                   }
                   @case ('banner') {
-                    <div class="p-banner" [style.background]="tone(prop(b, 'tone', 'accent')).bg" [style.color]="tone(prop(b, 'tone', 'accent')).fg" [style.border-radius.px]="radius().card">
+                    <div class="p-banner" [style.background]="bannerBg(b)" [style.color]="bannerFg(b)" [style.border-radius.px]="radius().card">
                       <div>
                         <b>{{ prop(b, 'title', '') || 'Заголовок баннера' }}</b>
                         @if (prop(b, 'text', '')) {
@@ -427,6 +431,16 @@ export class ScreenEditorComponent {
       default:
         return { bg: this.c('accSoft'), fg: this.c('accInk') };
     }
+  }
+
+  bannerBg(b: UiBlock): string {
+    const g = this.prop(b, 'gradient', null) as UiGradient | null;
+    return g ? gradientCss(g) : this.tone(this.prop(b, 'tone', 'accent')).bg;
+  }
+
+  bannerFg(b: UiBlock): string {
+    const g = this.prop(b, 'gradient', null) as UiGradient | null;
+    return g ? gradientText(g) : this.tone(this.prop(b, 'tone', 'accent')).fg;
   }
 
   blockLabel(t: string): string {

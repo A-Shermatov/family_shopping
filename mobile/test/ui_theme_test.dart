@@ -96,6 +96,41 @@ void main() {
         const BorderRadius.vertical(top: Radius.circular(12)));
   });
 
+  group('gradients', () {
+    test('the hero card gets a gradient only in the mode it was set for', () {
+      final tokens = ThemeTokens.fromJson({
+        'gradients': {
+          'light': {
+            'hero': {'from': '#0F8A5F', 'to': '#2B6CB0', 'angle': 90},
+            'card': {'from': '#000000', 'to': '#FFFFFF'}, // unknown here, harmless
+          },
+          'dark': {
+            'hero': {'from': 'red', 'to': '#000000'}, // broken: plain colour stays
+          },
+        },
+      });
+      final light = buildTheme(Brightness.light, tokens).extension<AppColors>()!;
+      final dark = buildTheme(Brightness.dark, tokens).extension<AppColors>()!;
+      expect(light.heroGradient!.colors, [const Color(0xFF0F8A5F), const Color(0xFF2B6CB0)]);
+      expect(dark.heroGradient, isNull);
+      expect(dark.heroBox(24).color, AppColors.dark.hero);
+      // A new gradient is a new theme, so the app redraws.
+      expect(tokens == ThemeTokens.fromJson(const {}), isFalse);
+    });
+
+    test('CSS angles: 90 goes left to right, 180 top to bottom', () {
+      final ltr = const UiGradient(Color(0xFF000000), Color(0xFFFFFFFF), angle: 90).linear;
+      expect((ltr.begin as Alignment).x, closeTo(-1, 1e-9));
+      expect((ltr.begin as Alignment).y, closeTo(0, 1e-9));
+      expect((ltr.end as Alignment).x, closeTo(1, 1e-9));
+      final down = const UiGradient(Color(0xFF000000), Color(0xFFFFFFFF), angle: 180).linear;
+      expect((down.begin as Alignment).y, closeTo(-1, 1e-9));
+      expect((down.end as Alignment).y, closeTo(1, 1e-9));
+      expect(const UiGradient(Color(0xFFFFE9A8), Color(0xFFFFFFFF)).foreground, const Color(0xFF16201A));
+      expect(const UiGradient(Color(0xFF0B2E4F), Color(0xFF1F5FBF)).foreground, const Color(0xFFFFFFFF));
+    });
+  });
+
   group('UiRepository', () {
     const server = 'https://example.test/api/v1';
     const published = {

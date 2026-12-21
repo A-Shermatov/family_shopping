@@ -302,7 +302,7 @@ async def ui_create_draft(ctx: AdminContext, body: UiBody, note: str | None) -> 
         version_id = await ui_service.create_draft(conn, body, note, ctx.admin_id)
         await _audit(conn, ctx, "ui.draft_create", "ui_version", version_id)
         result = await ui_service.get_version(conn, version_id)
-    await ui_service.announce_draft()
+    result.delivered = await ui_service.announce_draft()
     return result
 
 
@@ -311,7 +311,7 @@ async def ui_update_draft(ctx: AdminContext, version_id: int, body: UiBody, note
         await ui_service.update_draft(conn, version_id, body, note)
         await _audit(conn, ctx, "ui.draft_update", "ui_version", version_id)
         result = await ui_service.get_version(conn, version_id)
-    await ui_service.announce_draft()
+    result.delivered = await ui_service.announce_draft()
     return result
 
 
@@ -327,5 +327,5 @@ async def ui_publish(ctx: AdminContext, version_id: int) -> UiVersionOut:
         action = "ui.rollback" if rollback else "ui.publish"
         await _audit(conn, ctx, action, "ui_version", published_id, revision=revision, source_version=version_id)
         result = await ui_service.get_version(conn, published_id)
-    await ui_service.announce_published(revision)
+    result.delivered = await ui_service.announce_published(revision)
     return result

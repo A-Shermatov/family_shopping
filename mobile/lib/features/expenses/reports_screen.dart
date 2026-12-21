@@ -172,7 +172,7 @@ class _Summary extends ConsumerWidget {
           children: [
             Container(
               padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(color: c.hero, borderRadius: BorderRadius.circular(24)),
+              decoration: c.heroBox(24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

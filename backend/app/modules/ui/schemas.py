@@ -73,10 +73,31 @@ class ThemeRadius(_Strict):
     sheet: Radius = 30
 
 
+class Gradient(_Strict):
+    """A two-colour linear gradient. Angle as in CSS: 0 = bottom to top, 90 = left to right."""
+
+    from_: HexColor = Field(alias="from")
+    to: HexColor
+    angle: int = Field(default=135, ge=0, le=359)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+# Colours that may be a gradient instead of one colour. The plain colour stays as well:
+# an older app shows it, and the contrast checks use it.
+GradientToken = Literal["hero"]
+
+
+class ThemeGradients(_Strict):
+    light: dict[GradientToken, Gradient] = Field(default_factory=dict)
+    dark: dict[GradientToken, Gradient] = Field(default_factory=dict)
+
+
 class ThemeDoc(_Strict):
     font: FontName = "manrope"
     radius: ThemeRadius = Field(default_factory=ThemeRadius)
     colors: ThemeColors = Field(default_factory=ThemeColors)
+    gradients: ThemeGradients = Field(default_factory=ThemeGradients)
 
 
 # --- screens from blocks ---------------------------------------------------------
@@ -205,6 +226,8 @@ class BannerProps(_Strict):
     icon: IconName | None = None
     dismissible: bool = True
     button: ShortText | None = Field(default=None, description="Подпись кнопки; без неё нажимается весь баннер")
+    # Own background instead of the tone's; the text turns light or dark to stay readable.
+    gradient: Gradient | None = None
 
 
 class BannerBlock(_Block):
@@ -399,6 +422,9 @@ class UiVersionOut(BaseModel):
     updated_at: UtcDateTime
     published_by: int | None
     published_at: UtcDateTime | None
+    # Only in the answer to a save or a publication: how many open apps were told at once
+    # (phones in the background or without a live connection pick it up later).
+    delivered: int | None = None
 
 
 class UiMeta(BaseModel):
@@ -407,6 +433,7 @@ class UiMeta(BaseModel):
     schema_version: int
     fonts: list[str]
     color_tokens: list[str]
+    gradient_tokens: list[str] = Field(default_factory=list)
     defaults: dict[str, dict[str, str]]
     radius_defaults: ThemeRadius
     block_types: list[str]

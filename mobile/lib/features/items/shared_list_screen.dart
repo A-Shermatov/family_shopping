@@ -399,7 +399,7 @@ class _Hero extends StatelessWidget {
     final title = sum > 0 ? '$count поз. · ≈ ${formatMoney(sum, compact: true)} ${currencyLabel(currency)}' : '$count поз.';
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: c.hero, borderRadius: BorderRadius.circular(24)),
+      decoration: c.heroBox(24),
       child: Stack(
         children: [
           Positioned(
