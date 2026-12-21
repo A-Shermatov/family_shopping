@@ -17,6 +17,7 @@ import aiomysql
 from app.core import events
 from app.core.config import get_settings
 from app.core.db import db
+from app.core.grammar import past
 from app.core.security import utcnow
 from app.modules.circles import service as circles_service
 from app.modules.expenses import service as expenses_service
@@ -82,13 +83,17 @@ async def _notify_each(
     title: str,
     body_template: str,
     data: dict[str, Any],
+    verb: str = "",
 ) -> None:
-    """Queue a message whose text names the actor as each recipient sees them (their alias)."""
+    """Queue a message whose text names the actor as each recipient sees them (their alias).
+
+    ``{verb}`` in the template becomes ``verb`` agreeing with the actor's gender («взял» / «взяла» / «взял(а)»).
+    """
     recipients = await users_service.recipients_with_flag(conn, sorted(set(user_ids) - {actor_id}), flag)
     rows = []
     for uid in recipients:
-        name = await users_service.display_name(conn, uid, actor_id)
-        rows.append((uid, kind, title, body_template.format(name=name), data))
+        name, gender = await users_service.name_and_gender(conn, uid, actor_id)
+        rows.append((uid, kind, title, body_template.format(name=name, verb=past(verb, gender)), data))
     await repo.enqueue(conn, rows)
 
 
@@ -136,7 +141,7 @@ def _send_at(now: datetime, quiet: bool) -> datetime:
 async def _queue_new_items(
     conn: aiomysql.Connection, circle: dict[str, Any], items: list[dict[str, Any]], *, actor_id: int, recurring: bool
 ) -> None:
-    """«Мама добавил(а): Молоко 2 л, Хлеб» to everyone else in the circle, merged per author while still queued."""
+    """«Мама добавила: Молоко 2 л, Хлеб» to everyone else in the circle, merged per author while still queued."""
     if circle["kind"] == "personal":
         return
     others = sorted(set(await circles_service.active_member_ids(conn, circle["id"])) - {actor_id})
@@ -158,7 +163,8 @@ async def _queue_new_items(
         if recurring:
             body = "По расписанию: " + _labels(shown)
         else:
-            body = f"{await users_service.display_name(conn, uid, actor_id)} добавил(а): " + _labels(shown)
+            name, gender = await users_service.name_and_gender(conn, uid, actor_id)
+            body = f"{name} {past('добавил', gender)}: " + _labels(shown)
         data = {"type": "items_added", "circle_id": circle["id"], "item_ids": ids}
         if pending is not None:
             await repo.update_pending(conn, pending["id"], circle["name"], body, data)
@@ -216,7 +222,8 @@ async def _on_items_claimed(conn: aiomysql.Connection, *, circle_id: int, item_i
             kind="items_taken",
             flag="items_taken",
             title=circle["name"],
-            body_template="{name} взял(а) в работу: " + _titles(own),
+            body_template="{name} {verb} в работу: " + _titles(own),
+            verb="взял",
             data={"type": "items_taken", "circle_id": circle_id},
         )
 
@@ -244,7 +251,8 @@ async def _on_purchase(
             kind="items_bought",
             flag="items_bought",
             title=circle["name"],
-            body_template="{name} купил(а): " + _titles(own),
+            body_template="{name} {verb}: " + _titles(own),
+            verb="купил",
             data={"type": "items_bought", "circle_id": circle_id, "expense_id": expense_id},
         )
 

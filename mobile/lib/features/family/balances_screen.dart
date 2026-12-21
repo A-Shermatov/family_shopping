@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
+import '../../core/utils/grammar.dart';
 import '../../core/widgets/common.dart';
 import '../auth/auth_controller.dart';
 import '../circles/circles_data.dart';
@@ -135,12 +136,12 @@ class BalancesScreen extends ConsumerWidget {
                                     ? TextButton(
                                         onPressed: () => _settle(context, ref, circle,
                                             fromId: me.id, toId: t.to!.id, amount: t.amount, text: 'Вы отдали ${t.to!.displayName} ${formatMoney(t.amount)} $cur?'),
-                                        child: const Text('Я отдал'),
+                                        child: Text('Я ${me.past('отдал')}'),
                                       )
                                     : t.to!.id == me.id
                                         ? TextButton(
                                             onPressed: () => _settle(context, ref, circle,
-                                                fromId: t.from!.id, toId: me.id, amount: t.amount, text: '${t.from!.displayName} отдал(а) вам ${formatMoney(t.amount)} $cur?'),
+                                                fromId: t.from!.id, toId: me.id, amount: t.amount, text: '${t.from!.displayName} ${t.from!.past('отдал')} вам ${formatMoney(t.amount)} $cur?'),
                                             child: const Text('Мне отдали'),
                                           )
                                         : null,
@@ -250,7 +251,10 @@ class _SettleFormState extends ConsumerState<_SettleForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SegmentedButton<bool>(
-          segments: const [ButtonSegment(value: true, label: Text('Я отдал')), ButtonSegment(value: false, label: Text('Мне отдали'))],
+          segments: [
+            ButtonSegment(value: true, label: Text('Я ${pastVerb('отдал', me?.gender)}')),
+            const ButtonSegment(value: false, label: Text('Мне отдали')),
+          ],
           selected: {_iGave},
           showSelectedIcon: false,
           onSelectionChanged: (s) => setState(() => _iGave = s.first),

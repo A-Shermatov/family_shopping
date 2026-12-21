@@ -42,6 +42,7 @@ async def register(body: RegisterIn) -> TokenPair:
         password=body.password,
         email=body.email,
         device_info=body.device_info,
+        gender=body.gender,
     )
 
 

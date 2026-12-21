@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import EmailStr, Field
 
+from app.core.grammar import Gender
 from app.core.schemas import ApiModel, UtcDateTime
 
 Theme = Literal["system", "light", "dark"]
@@ -12,6 +13,8 @@ class UserOut(ApiModel):
     phone: str
     email: str | None
     name: str
+    # None — не указан: тексты о человеке пишутся нейтрально («добавил(а)»).
+    gender: Gender | None = None
     avatar_url: str | None
     theme: Theme
     is_platform_admin: bool
@@ -20,6 +23,8 @@ class UserOut(ApiModel):
 
 class UserUpdateIn(ApiModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
+    # Send null to go back to «не указан».
+    gender: Gender | None = None
     # Send "" or null to remove the email.
     email: EmailStr | Literal[""] | None = None
     avatar_url: str | None = Field(default=None, max_length=500)
@@ -38,6 +43,7 @@ class PersonRef(ApiModel):
     name: str
     alias: str | None = None
     avatar_url: str | None = None
+    gender: Gender | None = None
 
 
 class NotificationSettings(ApiModel):

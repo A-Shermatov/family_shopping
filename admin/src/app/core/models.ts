@@ -51,6 +51,8 @@ export interface AdminUser {
   phone: string;
   email: string | null;
   name: string;
+  /** null — не указан. */
+  gender?: 'male' | 'female' | null;
   avatar_url: string | null;
   is_platform_admin: boolean;
   is_blocked: boolean;
@@ -89,6 +91,7 @@ export interface PersonRef {
   name: string;
   alias: string | null;
   avatar_url: string | null;
+  gender?: 'male' | 'female' | null;
 }
 
 export interface AdminCircleMember {

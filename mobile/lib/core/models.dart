@@ -1,16 +1,27 @@
 import 'utils/format.dart';
+import 'utils/grammar.dart';
 
 typedef Json = Map<String, dynamic>;
 
 /// Another user as the current user sees them: their personal alias wins.
 class Person {
-  const Person({required this.id, required this.displayName, required this.name, this.alias, this.avatarUrl});
+  const Person({required this.id, required this.displayName, required this.name, this.alias, this.avatarUrl, this.gender});
 
   final int id;
   final String displayName;
   final String name;
   final String? alias;
   final String? avatarUrl;
+
+  /// 'male', 'female' or null (not set, or an older server).
+  final String? gender;
+
+  /// The server names the viewer «Вы».
+  bool get isMe => displayName == 'Вы';
+
+  /// [verb] in the masculine past («взял») agreeing with this person:
+  /// «взял» / «взяла» / «взял(а)», and «взяли» for «Вы».
+  String past(String verb) => isMe ? '${verb}и' : pastVerb(verb, gender);
 
   String get initial => displayName.isEmpty ? '?' : String.fromCharCode(displayName.runes.first).toUpperCase();
 
@@ -22,6 +33,7 @@ class Person {
         name: j['name'] as String,
         alias: j['alias'] as String?,
         avatarUrl: j['avatar_url'] as String?,
+        gender: j['gender'] as String?,
       );
 }
 
@@ -35,11 +47,15 @@ class Me {
     this.email,
     this.avatarUrl,
     this.createdAt,
+    this.gender,
   });
 
   final int id;
   final String phone;
   final String name;
+
+  /// 'male', 'female' or null («Не указан»).
+  final String? gender;
   final String? email;
   final String? avatarUrl;
   final String theme;
@@ -57,7 +73,11 @@ class Me {
         theme: j['theme'] as String? ?? 'system',
         isPlatformAdmin: j['is_platform_admin'] as bool? ?? false,
         createdAt: parseDate(j['created_at']),
+        gender: j['gender'] as String?,
       );
+
+  /// [verb] in the masculine past («купил») agreeing with my gender: «купил» / «купила» / «купил(а)».
+  String past(String verb) => pastVerb(verb, gender);
 }
 
 class Circle {

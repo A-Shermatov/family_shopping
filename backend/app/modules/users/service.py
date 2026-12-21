@@ -20,11 +20,18 @@ touch_last_seen = repo.touch_last_seen
 
 
 async def create_user(
-    conn: aiomysql.Connection, *, phone: str, name: str, password_hash: str, email: str | None, verified: bool = True
+    conn: aiomysql.Connection,
+    *,
+    phone: str,
+    name: str,
+    password_hash: str,
+    email: str | None,
+    verified: bool = True,
+    gender: str | None = None,
 ) -> int:
     try:
         return await repo.create(
-            conn, phone=phone, name=name, password_hash=password_hash, email=email, verified=verified
+            conn, phone=phone, name=name, password_hash=password_hash, email=email, verified=verified, gender=gender
         )
     except IntegrityError as exc:
         if exc.args and exc.args[0] == 1062:
@@ -49,7 +56,12 @@ async def people(conn: aiomysql.Connection, viewer_id: int, user_ids: list[int])
         alias = aliases.get(row["id"])
         display = "Вы" if row["id"] == viewer_id else alias or row["name"]
         result[row["id"]] = PersonRef(
-            id=row["id"], display_name=display, name=row["name"], alias=alias, avatar_url=row["avatar_url"]
+            id=row["id"],
+            display_name=display,
+            name=row["name"],
+            alias=alias,
+            avatar_url=row["avatar_url"],
+            gender=row.get("gender"),
         )
     return result
 
@@ -57,6 +69,14 @@ async def people(conn: aiomysql.Connection, viewer_id: int, user_ids: list[int])
 async def display_name(conn: aiomysql.Connection, viewer_id: int, user_id: int) -> str:
     found = await people(conn, viewer_id, [user_id])
     return found[user_id].display_name if user_id in found else "Участник"
+
+
+async def name_and_gender(conn: aiomysql.Connection, viewer_id: int, user_id: int) -> tuple[str, str | None]:
+    """How the viewer sees the user, and the user's gender for «добавил» / «добавила»."""
+    found = await people(conn, viewer_id, [user_id])
+    if user_id not in found:
+        return "Участник", None
+    return found[user_id].display_name, found[user_id].gender
 
 
 # --- profile endpoints -------------------------------------------------------
@@ -71,8 +91,8 @@ async def get_me(user_id: int) -> dict[str, Any]:
 
 
 async def update_me(user_id: int, fields: dict[str, Any]) -> dict[str, Any]:
-    # name and theme can't be cleared; email and avatar_url can (null / "").
-    fields = {k: v for k, v in fields.items() if v is not None or k in ("email", "avatar_url")}
+    # name and theme can't be cleared; email, avatar_url and gender can (null / "").
+    fields = {k: v for k, v in fields.items() if v is not None or k in ("email", "avatar_url", "gender")}
     if "email" in fields and not fields["email"]:
         fields["email"] = None
     if fields.get("email"):

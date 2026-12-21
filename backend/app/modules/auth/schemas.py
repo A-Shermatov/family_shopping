@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import EmailStr, Field
 
+from app.core.grammar import Gender
 from app.core.schemas import ApiModel
 
 
@@ -24,6 +25,7 @@ class RegisterIn(ApiModel):
     name: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=8, max_length=128)
     email: EmailStr | None = None
+    gender: Gender | None = Field(default=None, description="Необязательно: для «добавил» / «добавила»")
     device_info: str | None = Field(default=None, max_length=255)
 
 

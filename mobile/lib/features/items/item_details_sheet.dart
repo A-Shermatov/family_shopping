@@ -32,7 +32,11 @@ class ItemDetails extends StatelessWidget {
         'open' => 'Нужно купить',
         'assigned' => item.isPersonal
             ? 'В моём списке'
-            : (item.assignee == null ? 'Взято в работу' : 'Взял(а) ${item.assignee!.displayName}'),
+            : (item.assignee == null
+                ? 'Взято в работу'
+                : item.assignee!.isMe
+                    ? 'У вас в работе'
+                    : '${item.assignee!.past('Взял')} ${item.assignee!.displayName}'),
         'purchased' => 'Куплено',
         'cancelled' => 'Удалено',
         _ => item.status,
@@ -65,7 +69,7 @@ class ItemDetails extends StatelessWidget {
       if (item.category != null) (Icons.sell_outlined, 'Категория', item.category!.name),
       if (place.isNotEmpty) (Icons.storefront_outlined, 'Где купить', place),
       (Icons.list_alt_rounded, 'Откуда', _source),
-      if (item.createdBy != null) (Icons.person_outline_rounded, 'Добавил(а)', item.createdBy!.displayName),
+      if (item.createdBy != null) (Icons.person_outline_rounded, item.createdBy!.past('Добавил'), item.createdBy!.displayName),
       (Icons.event_outlined, 'Добавлено', formatDay(item.createdAt)),
       if (item.carryOverCount > 0) (Icons.undo_rounded, 'Переносов', '${item.carryOverCount}'),
     ];

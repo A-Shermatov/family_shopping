@@ -130,7 +130,14 @@ async def _issue_tokens(
 
 
 async def register(
-    *, phone_raw: str, code: str | None, name: str, password: str, email: str | None, device_info: str | None
+    *,
+    phone_raw: str,
+    code: str | None,
+    name: str,
+    password: str,
+    email: str | None,
+    device_info: str | None,
+    gender: str | None = None,
 ) -> TokenPair:
     phone = normalize_phone(phone_raw)
     verify = get_settings().phone_verification
@@ -150,6 +157,7 @@ async def register(
                 password_hash=password_hash,
                 email=email.lower() if email else None,
                 verified=verify,
+                gender=gender,
             )
             pair, _ = await _issue_tokens(conn, user_id, 0, device_info)
             return pair
