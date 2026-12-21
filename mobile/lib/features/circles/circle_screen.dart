@@ -251,7 +251,7 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                           IconButton.filled(
                             tooltip: 'Отправить ссылку',
                             style: IconButton.styleFrom(backgroundColor: c.heroFg, foregroundColor: c.hero, fixedSize: const Size(52, 52)),
-                            onPressed: () => Share.share('Присоединяйтесь к кругу «${circle.name}» в Семейном трекере: ${invite.link}\nКод: ${invite.code}'),
+                            onPressed: () => Share.share('Присоединяйтесь к кругу «${circle.name}» в приложении «Харид»: ${invite.link}\nКод: ${invite.code}'),
                             icon: const Icon(Icons.ios_share_rounded),
                           ),
                         ],

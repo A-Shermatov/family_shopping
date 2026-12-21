@@ -19,10 +19,10 @@ interface NavItem {
         <div class="brand">
           <span class="logo" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5.5 8h13l-1 12h-11l-1-12zM9 8a3 3 0 0 1 6 0" />
+              <path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21V3zM9.5 8h5M9.5 12h3.5" />
             </svg>
           </span>
-          <span class="brand-text"><b>Семейный трекер</b><small>Админ-панель</small></span>
+          <span class="brand-text"><b>Харид</b><small>Админ-панель</small></span>
         </div>
 
         <nav aria-label="Разделы админки">

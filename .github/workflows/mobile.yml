@@ -28,4 +28,5 @@ jobs:
       - name: Android debug build
         run: |
           flutter create . --org tj.family --project-name family_shopping --platforms android
+          bash tool/apply_branding.sh
           flutter build apk --debug

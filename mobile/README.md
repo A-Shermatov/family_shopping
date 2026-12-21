@@ -1,4 +1,4 @@
-# Мобильное приложение (Flutter)
+# Мобильное приложение «Харид» (Flutter)
 
 iOS и Android, одна кодовая база. Riverpod, go_router, Dio (обновление JWT), Firebase Cloud Messaging.
 Дизайн — по макету: светлая и тёмная тема, «как в системе» по умолчанию.
@@ -11,11 +11,15 @@ iOS и Android, одна кодовая база. Riverpod, go_router, Dio (об
 cd mobile
 flutter create . --org tj.family --project-name family_shopping --platforms android,ios
 flutter pub get
+bash tool/apply_branding.sh                                     # имя «Харид», иконка и иконка пушей
 flutter run                                                    # сервер по умолчанию: https://indiscreetly-exaggerated-bryanna.ngrok-free.dev
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2/api/v1   # эмулятор Android -> nginx на вашем компьютере
 ```
 
 `flutter create` не трогает существующие файлы в `lib/`.
+
+`tool/apply_branding.sh` ставит подпись «Харид» под иконкой, иконку приложения (исходники в `assets/icon/`)
+и белую иконку для пушей. Если платформенные папки уже есть, достаточно запустить только его и пересобрать APK.
 
 ### Адрес сервера
 

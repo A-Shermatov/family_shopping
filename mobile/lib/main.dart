@@ -81,7 +81,7 @@ class _FamilyAppState extends ConsumerState<FamilyApp> with WidgetsBindingObserv
     final router = ref.watch(routerProvider);
     final tokens = ref.watch(uiBundleProvider.select((b) => b.theme));
     return MaterialApp.router(
-      title: 'Семейный трекер',
+      title: 'Харид',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: scaffoldMessengerKey,
       theme: buildTheme(Brightness.light, tokens),

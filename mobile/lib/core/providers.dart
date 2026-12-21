@@ -52,7 +52,7 @@ class ServerUrlNotifier extends Notifier<String> {
       final r = await dio.get<Object?>('$url/auth/config');
       final data = r.data;
       if (data is! Map || !data.containsKey('phone_verification')) {
-        throw const ApiError('server_wrong', 'По этому адресу отвечает не сервер семейного трекера');
+        throw const ApiError('server_wrong', 'По этому адресу отвечает не сервер приложения «Харид»');
       }
     } on DioException catch (e) {
       final hint = url.startsWith('http://') ? ' Для http:// в Android нужен usesCleartextTraffic.' : '';

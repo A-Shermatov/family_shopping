@@ -1,5 +1,5 @@
 name: family_shopping
-description: Семейный трекер покупок, услуг и расходов.
+description: Харид — семейный трекер покупок, услуг и расходов.
 publish_to: none
 version: 0.1.0+1
 
@@ -29,6 +29,18 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
+
+# Иконка приложения «Харид». Применяется скриптом tool/apply_branding.sh после `flutter create`.
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path_android: "assets/icon/icon.png"
+  image_path_ios: "assets/icon/icon_ios.png"
+  remove_alpha_ios: true
+  adaptive_icon_background: "#12503C"
+  adaptive_icon_foreground: "assets/icon/icon_foreground.png"
+  min_sdk_android: 23
