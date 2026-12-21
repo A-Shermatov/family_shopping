@@ -77,9 +77,9 @@ async def test_personal_space_sends_nothing(make_user):
 def test_quiet_hours_wait_until_seven_local():
     # Asia/Dushanbe is UTC+5.
     evening = datetime(2026, 12, 19, 13, 0)  # 18:00 local
-    assert notifications._send_at(evening, quiet=True) == datetime(2026, 12, 19, 13, 1)
+    assert notifications._send_at(evening, quiet=True) == evening
     night = datetime(2026, 12, 19, 19, 30)  # 00:30 local
     assert notifications._send_at(night, quiet=True) == datetime(2026, 12, 20, 2, 0)  # 07:00 local
     late = datetime(2026, 12, 19, 18, 10)  # 23:10 local
     assert notifications._send_at(late, quiet=True) == datetime(2026, 12, 20, 2, 0)
-    assert notifications._send_at(late, quiet=False) == datetime(2026, 12, 19, 18, 11)
+    assert notifications._send_at(late, quiet=False) == late

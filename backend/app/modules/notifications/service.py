@@ -30,9 +30,10 @@ log = logging.getLogger("app.notifications")
 MAX_ATTEMPTS = 6
 LEASE_SECONDS = 120
 
-# New items in the shared list: wait a minute so that several additions by one
-# person arrive as one push; at night (if the person keeps «Тихие часы» on) wait until morning.
-NEW_ITEMS_DELAY = timedelta(seconds=60)
+# New items in the shared list go out at once (the worker picks them up within
+# WORKER_POLL_SECONDS); additions made before that are still merged into the same push.
+# At night (if the person keeps «Тихие часы» on) they wait until morning.
+NEW_ITEMS_DELAY = timedelta(seconds=0)
 QUIET_FROM = time(23, 0)
 QUIET_UNTIL = time(7, 0)
 MAX_ITEM_IDS = 50
@@ -120,7 +121,7 @@ def _labels(items: list[dict[str, Any]], limit: int = 4) -> str:
 
 
 def _send_at(now: datetime, quiet: bool) -> datetime:
-    """When a new-items push should go out (naive UTC): in a minute, or at 07:00 if that falls in quiet hours."""
+    """When a new-items push should go out (naive UTC): now, or at 07:00 if that falls in quiet hours."""
     at = now + NEW_ITEMS_DELAY
     if not quiet:
         return at
