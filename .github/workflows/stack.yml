@@ -73,6 +73,19 @@ jobs:
           asyncio.run(main())
           PY
 
+      - name: nginx follows the API to its new address after a recreate
+        run: |
+          IP='{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'
+          OLD=$(docker inspect -f "$IP" $(docker compose ps -q api))
+          # While the API is down another container takes its address, so the new API gets a different one.
+          docker compose rm -sf api
+          docker run -d --rm --name ip-holder --network family-shopping_default alpine sleep 300
+          docker compose up -d --no-deps --wait --wait-timeout 120 api
+          NEW=$(docker inspect -f "$IP" $(docker compose ps -q api))
+          echo "api: $OLD -> $NEW"
+          for i in $(seq 1 15); do curl -fsS http://localhost/api/health && exit 0; sleep 2; done
+          exit 1
+
       - name: Admin panel is served under /admin/
         run: |
           curl -fsS http://localhost/admin/ | grep -q '<app-root>'

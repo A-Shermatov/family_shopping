@@ -12,7 +12,10 @@ init:          ## create .env with generated secrets (once)
 	sh scripts/init-env.sh
 
 up: init       ## build and start everything: db, api, worker, admin-web, nginx
-	docker compose up -d $(UP_FLAGS) --wait
+	docker compose up -d $(UP_FLAGS)
+	@# nginx reads its config (and, before resolve, the containers' addresses) only at start
+	docker compose restart nginx
+	docker compose up -d --no-build --wait
 	@echo "API:     $(URL)/api/docs"
 	@echo "Админка: $(URL)/admin/"
 
