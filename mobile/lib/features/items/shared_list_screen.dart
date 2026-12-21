@@ -9,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/ui_remote/ui_blocks.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/ui_remote/ui_bundle.dart';
 import '../auth/auth_controller.dart';
 import '../circles/circle_switcher.dart';
 import '../circles/circles_data.dart';
@@ -332,7 +333,11 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
                     ),
                 ],
                 if (shown.isEmpty && pending.isEmpty)
-                  const EmptyView(icon: Icons.check_circle_outline_rounded, title: 'Всё куплено', subtitle: 'Нажмите «+», чтобы добавить заявку')
+                  EmptyView(
+                      icon: Icons.check_circle_outline_rounded,
+                      title: uiText(ref, 'shared_list.empty_title', 'Всё куплено'),
+                      subtitle: uiText(ref, 'shared_list.empty_text', 'Нажмите «+», чтобы добавить заявку'),
+                    )
                 else if (_byPlace)
                   for (final group in _groupByPlace(shown)) ...[
                     Padding(
@@ -383,7 +388,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
   }
 }
 
-class _Hero extends StatelessWidget {
+class _Hero extends ConsumerWidget {
   const _Hero({required this.count, required this.sum, required this.urgent, required this.currency, required this.taken});
 
   final int count;
@@ -393,7 +398,7 @@ class _Hero extends StatelessWidget {
   final List<Item> taken;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final takers = {for (final i in taken) if (i.assignee != null) i.assignee!.id: i.assignee!}.values.toList();
     final title = sum > 0 ? '$count поз. · ≈ ${formatMoney(sum, compact: true)} ${currencyLabel(currency)}' : '$count поз.';
@@ -412,7 +417,7 @@ class _Hero extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Общий список', style: TextStyle(color: c.heroMuted, fontWeight: FontWeight.w700, fontSize: 13)),
+                Text(uiText(ref, 'shared_list.title', 'Общий список'), style: TextStyle(color: c.heroMuted, fontWeight: FontWeight.w700, fontSize: 13)),
                 const SizedBox(height: 2),
                 Text(title, style: TextStyle(color: c.heroFg, fontWeight: FontWeight.w800, fontSize: 25, letterSpacing: -.4)),
                 const SizedBox(height: 12),

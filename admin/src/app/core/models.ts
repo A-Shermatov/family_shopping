@@ -199,7 +199,46 @@ export interface UiNav {
   family?: UiNavTab[] | null;
 }
 
-export interface UiBody {
+export interface UiNotice {
+  text: string;
+  tone: string;
+  from?: string | null;
+  to?: string | null;
+  dismissible: boolean;
+}
+
+export interface UiAppUpdate {
+  min_build: number | null;
+  recommended_build: number | null;
+  url: string;
+  text: string | null;
+}
+
+export interface UiAnnouncement {
+  id: string;
+  title: string;
+  text: string;
+  button?: string | null;
+  action?: { type: 'navigate'; route: string } | { type: 'open_url'; url: string } | null;
+  show?: { from?: string | null; to?: string | null } | null;
+}
+
+export interface UiQuickDefault {
+  title: string;
+  amount: string;
+  category: string | null;
+}
+
+/** «Тексты и прочее»: everything besides the look. */
+export interface UiContent {
+  texts: Record<string, string>;
+  notice: UiNotice | null;
+  app_update: UiAppUpdate | null;
+  announcement: UiAnnouncement | null;
+  quick_defaults: UiQuickDefault[];
+}
+
+export interface UiBody extends Partial<UiContent> {
   theme: ThemeDoc;
   screens?: Record<string, UiScreen>;
   nav?: UiNav | null;
@@ -235,5 +274,7 @@ export interface UiMeta {
   icons: string[];
   screen_defaults: Record<string, UiScreen>;
   nav_defaults: { personal: UiNavTab[]; family: UiNavTab[] };
+  text_keys?: string[];
+  personal_categories?: string[];
   json_schema: unknown;
 }

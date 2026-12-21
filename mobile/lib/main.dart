@@ -13,6 +13,7 @@ import 'core/theme/app_theme.dart';
 import 'core/ui_remote/ui_bundle.dart';
 import 'features/circles/circles_data.dart';
 import 'features/items/items_data.dart';
+import 'core/ui_remote/ui_content.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -91,6 +92,8 @@ class _FamilyAppState extends ConsumerState<FamilyApp> with WidgetsBindingObserv
       supportedLocales: const [Locale('ru'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: router,
+      // The admin panel can require a newer build: then only «Обновите приложение» is shown.
+      builder: (context, child) => UiUpdateGate(child: child ?? const SizedBox.shrink()),
     );
   }
 }

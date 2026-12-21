@@ -235,10 +235,10 @@ class PersonalHomeScreen extends ConsumerWidget {
       if (recentAsync.hasError && recent.isEmpty)
         ErrorView(error: recentAsync.error!, onRetry: () => ref.invalidate(recentExpensesProvider(circle.id)))
       else if (entries.isEmpty && !recentAsync.isLoading)
-        const EmptyView(
+        EmptyView(
           icon: Icons.receipt_long_outlined,
-          title: 'Записей пока нет',
-          subtitle: 'Нажмите «Расход», «Приход» или быструю кнопку',
+          title: uiText(ref, 'personal_home.empty_title', 'Записей пока нет'),
+          subtitle: uiText(ref, 'personal_home.empty_text', 'Нажмите «Расход», «Приход» или быструю кнопку'),
         )
       else
         for (final entry in groups.entries) ...[

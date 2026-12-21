@@ -21,7 +21,23 @@ class UiBundle {
     this.linkDomains = const [],
     this.preview = false,
     this.draft = false,
+    this.texts = const {},
+    this.notice,
+    this.appUpdate,
+    this.announcement,
   });
+
+  /// The app's words changed in the admin panel, by key (see [uiText]).
+  final Map<String, String> texts;
+
+  /// A line above the bottom menu, e.g. about works on the server.
+  final UiNotice? notice;
+
+  /// Asks this app to update when its build is older.
+  final UiAppUpdate? appUpdate;
+
+  /// A screen shown once to each person. Kept as a block for its dates and conditions.
+  final UiBlock? announcement;
 
   /// 0: nothing published, or no answer from the server yet.
   final int revision;
@@ -53,6 +69,8 @@ class UiBundle {
     final screens = json['screens'];
     final nav = json['nav'];
     final domains = json['link_domains'];
+    final texts = json['texts'];
+    final announcement = json['announcement'];
     final personalNav = nav is Map ? UiNavTab.listFromJson(nav['personal'], personal: true) : null;
     final familyNav = nav is Map ? UiNavTab.listFromJson(nav['family'], personal: false) : null;
     return UiBundle(
@@ -70,6 +88,80 @@ class UiBundle {
       linkDomains: domains is List ? domains.whereType<String>().toList() : const [],
       preview: preview,
       draft: preview && json['draft'] == true,
+      texts: {
+        if (texts is Map)
+          for (final e in texts.entries)
+            if (e.key is String && e.value is String && (e.value as String).trim().isNotEmpty)
+              e.key as String: e.value as String,
+      },
+      notice: UiNotice.fromJson(json['notice']),
+      appUpdate: UiAppUpdate.fromJson(json['app_update']),
+      announcement: announcement is Map
+          ? UiBlock.fromJson({
+              'id': announcement['id'],
+              'type': 'banner',
+              'props': {'title': announcement['title'], 'text': announcement['text'], 'button': announcement['button']},
+              'action': announcement['action'],
+              'show': announcement['show'],
+            })
+          : null,
+    );
+  }
+}
+
+/// A line above the bottom menu on every screen (admin panel → «Дизайн» → «Тексты и прочее»).
+class UiNotice {
+  const UiNotice({required this.text, this.tone = 'warn', this.from, this.to, this.dismissible = true});
+
+  final String text;
+  final String tone;
+
+  /// Exact times (UTC): the notice shows only in between.
+  final DateTime? from, to;
+  final bool dismissible;
+
+  /// Ties «closed with ✕» to this very notice: a new text or time shows again.
+  String get id => 'notice:${Object.hash(text, from, to)}';
+
+  bool activeAt(DateTime now) => (from == null || !now.isBefore(from!)) && (to == null || now.isBefore(to!));
+
+  static UiNotice? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final text = json['text'];
+    if (text is! String || text.trim().isEmpty) return null;
+    final tone = json['tone'];
+    return UiNotice(
+      text: text,
+      tone: tone is String ? tone : 'warn',
+      from: json['from'] is String ? DateTime.tryParse(json['from'] as String) : null,
+      to: json['to'] is String ? DateTime.tryParse(json['to'] as String) : null,
+      dismissible: json['dismissible'] != false,
+    );
+  }
+}
+
+/// «Please update»: below [minBuild] the app can't be used, below [recommendedBuild] it only asks.
+class UiAppUpdate {
+  const UiAppUpdate({this.minBuild, this.recommendedBuild, required this.url, this.text});
+
+  final int? minBuild, recommendedBuild;
+  final Uri url;
+  final String? text;
+
+  bool requiredFor(int build) => minBuild != null && build < minBuild!;
+  bool suggestedFor(int build) => !requiredFor(build) && recommendedBuild != null && build < recommendedBuild!;
+
+  static UiAppUpdate? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final url = json['url'] is String ? Uri.tryParse(json['url'] as String) : null;
+    if (url == null || url.scheme != 'https') return null;
+    final min = json['min_build'], rec = json['recommended_build'], text = json['text'];
+    if (min is! int && rec is! int) return null;
+    return UiAppUpdate(
+      minBuild: min is int ? min : null,
+      recommendedBuild: rec is int ? rec : null,
+      url: url,
+      text: text is String && text.trim().isNotEmpty ? text : null,
     );
   }
 }
@@ -235,6 +327,10 @@ class UiBundleNotifier extends Notifier<UiBundle> {
 }
 
 final uiBundleProvider = NotifierProvider<UiBundleNotifier, UiBundle>(UiBundleNotifier.new);
+
+/// Words of the app the admin panel may change; [builtIn] when it doesn't.
+String uiText(WidgetRef ref, String key, String builtIn) =>
+    ref.watch(uiBundleProvider.select((b) => b.texts[key])) ?? builtIn;
 
 /// The layout of one screen: the server's, or the app's own when the server sets none.
 UiScreen uiScreen(WidgetRef ref, String key, UiScreen builtIn) =>

@@ -10,6 +10,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/ui_remote/ui_blocks.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../../core/ui_remote/ui_bundle.dart';
 import '../circles/circles_data.dart';
 import '../family/circle_settings_sheet.dart';
 import '../family/family_data.dart';
@@ -338,7 +339,7 @@ class _ExpensesList extends ConsumerWidget {
       loading: () => const Padding(padding: EdgeInsets.all(24), child: LoadingView()),
       error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(expensesListProvider((circle.id, range)))),
       data: (list) => list.isEmpty
-          ? const EmptyView(icon: Icons.receipt_long_outlined, title: 'Расходов за период нет')
+          ? EmptyView(icon: Icons.receipt_long_outlined, title: uiText(ref, 'reports.empty_title', 'Расходов за период нет'))
           : Column(
               children: [
                 for (final e in list)
