@@ -7,6 +7,7 @@ import '../../features/auth/auth_controller.dart';
 import '../../features/circles/circles_data.dart';
 import '../providers.dart';
 import '../theme/app_theme.dart';
+import 'theme_tokens.dart';
 import 'ui_bundle.dart';
 import 'ui_screen.dart';
 
@@ -124,7 +125,8 @@ class UiBannerBlock extends ConsumerWidget {
     final button = block.text('button');
     final action = block.action;
     final icon = uiIcon(block.text('icon'));
-    final tone = _tone(c, block.text('tone'));
+    final gradient = UiGradient.fromJson(block.props['gradient']);
+    final tone = gradient != null ? (bg: gradient.from, fg: gradient.foreground) : _tone(c, block.text('tone'));
     final dismissible = block.flag('dismissible', fallback: true);
 
     final content = Padding(
@@ -174,11 +176,17 @@ class UiBannerBlock extends ConsumerWidget {
     );
 
     final radius = BorderRadius.circular(context.shape.card);
-    return Material(
-      color: tone.bg,
-      borderRadius: radius,
-      child: action != null && button == null ? InkWell(borderRadius: radius, onTap: () => onAction(action), child: content) : content,
-    );
+    final tappable = action != null && button == null
+        ? InkWell(borderRadius: radius, onTap: () => onAction(action), child: content)
+        : content;
+    if (gradient != null) {
+      // Ink paints the gradient under the ripple, so a tap still shows.
+      return Material(
+        type: MaterialType.transparency,
+        child: Ink(decoration: BoxDecoration(gradient: gradient.linear, borderRadius: radius), child: tappable),
+      );
+    }
+    return Material(color: tone.bg, borderRadius: radius, child: tappable);
   }
 }
 

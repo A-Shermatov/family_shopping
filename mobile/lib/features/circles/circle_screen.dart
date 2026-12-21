@@ -197,7 +197,7 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: c.hero, borderRadius: BorderRadius.circular(24)),
+                decoration: c.heroBox(24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

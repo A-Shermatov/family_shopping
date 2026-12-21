@@ -30,12 +30,20 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.heroChip,
     required this.scrim,
     required this.shadow,
+    this.heroGradient,
   });
 
   final Color bg, card, sunk, line, text, muted;
   final Color acc, accFg, accSoft, accInk;
   final Color warn, warnInk, warnDot, carry, carryInk, danger, dangerSoft;
   final Color hero, heroFg, heroMuted, heroChip, scrim, shadow;
+
+  /// Set from the server: the big coloured cards are a gradient instead of [hero].
+  final LinearGradient? heroGradient;
+
+  /// Background of a big coloured card: [hero], or its gradient when the server set one.
+  BoxDecoration heroBox(double radius) =>
+      BoxDecoration(color: hero, gradient: heroGradient, borderRadius: BorderRadius.circular(radius));
 
   static const light = AppColors(
     bg: Color(0xFFF2F5F1),
@@ -90,8 +98,8 @@ class AppColors extends ThemeExtension<AppColors> {
   );
 
   /// These colours with the ones the server changed (by token name, see ThemeTokens).
-  AppColors withTokens(Map<String, Color> t) {
-    if (t.isEmpty) return this;
+  AppColors withTokens(Map<String, Color> t, [Map<String, UiGradient> gradients = const {}]) {
+    if (t.isEmpty && gradients.isEmpty) return this;
     return AppColors(
       bg: t['bg'] ?? bg,
       card: t['card'] ?? card,
@@ -116,6 +124,7 @@ class AppColors extends ThemeExtension<AppColors> {
       heroChip: t['heroChip'] ?? heroChip,
       scrim: t['scrim'] ?? scrim,
       shadow: t['shadow'] ?? shadow,
+      heroGradient: gradients['hero']?.linear ?? heroGradient,
     );
   }
 
@@ -150,8 +159,16 @@ class AppColors extends ThemeExtension<AppColors> {
       heroChip: l(heroChip, other.heroChip),
       scrim: l(scrim, other.scrim),
       shadow: l(shadow, other.shadow),
+      heroGradient: _lerpGradient(heroGradient, other.heroGradient, hero, other.hero, t),
     );
   }
+}
+
+/// A gradient appearing or going away fades from/to the plain colour instead of jumping.
+LinearGradient? _lerpGradient(LinearGradient? a, LinearGradient? b, Color aColor, Color bColor, double t) {
+  if (a == null && b == null) return null;
+  LinearGradient flat(Color c, LinearGradient like) => LinearGradient(begin: like.begin, end: like.end, colors: [c, c]);
+  return LinearGradient.lerp(a ?? flat(aColor, b!), b ?? flat(bColor, a!), t);
 }
 
 /// Corner radii set from the server (admin panel → «Дизайн»). Read them with `context.shape`.
@@ -302,7 +319,8 @@ IconData categoryIcon(String? icon, {bool service = false}) {
 /// The app's theme: built-in colours and shape, with whatever the server changed in [tokens].
 ThemeData buildTheme(Brightness brightness, [ThemeTokens tokens = ThemeTokens.builtIn]) {
   final dark = brightness == Brightness.dark;
-  final c = (dark ? AppColors.dark : AppColors.light).withTokens(dark ? tokens.dark : tokens.light);
+  final c = (dark ? AppColors.dark : AppColors.light)
+      .withTokens(dark ? tokens.dark : tokens.light, dark ? tokens.darkGradients : tokens.lightGradients);
   final shape = AppShape.fromRadii(tokens.radii);
   final base = ThemeData(
     useMaterial3: true,

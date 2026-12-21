@@ -288,6 +288,42 @@ async def test_a_slow_request_does_not_cache_the_old_bundle_after_a_publication(
     assert 3 in service._cache
 
 
+async def test_gradients_for_the_hero_card_and_banners(make_user, client):
+    admin = await _admin(make_user)
+    gradient = {"from": "#0F8A5F", "to": "#2B6CB0", "angle": 90}
+    banner = {
+        "id": "promo",
+        "type": "banner",
+        "props": {"title": "Скидки", "gradient": {"from": "#FF7A59", "to": "#FFC15E"}},
+    }
+    body = {
+        "theme": {"gradients": {"light": {"hero": gradient}}},
+        "screens": {"personal_home": {"blocks": [banner]}},
+    }
+    r = await admin.post("/platform-admin/ui/versions", json={"body": body})
+    assert r.status_code == 201, r.text
+    await admin.post(f"/platform-admin/ui/versions/{r.json()['id']}/publish")
+
+    bundle = (await client.get("/ui/bundle", headers={"X-UI-Schema": "3"})).json()
+    assert bundle["theme"]["gradients"]["light"]["hero"] == gradient
+    assert bundle["screens"]["personal_home"]["blocks"][0]["props"]["gradient"] == {
+        "from": "#FF7A59",
+        "to": "#FFC15E",
+        "angle": 135,
+    }
+
+    bad = [
+        {"theme": {"gradients": {"light": {"hero": {**gradient, "angle": 360}}}}},
+        {"theme": {"gradients": {"light": {"card": gradient}}}},  # only the hero card for now
+        {"theme": {"gradients": {"dark": {"hero": {"from": "red", "to": "#000000"}}}}},
+    ]
+    for b in bad:
+        r = await admin.post("/platform-admin/ui/versions", json={"body": b})
+        assert r.status_code == 422, b
+    meta = (await admin.get("/platform-admin/ui/meta")).json()
+    assert meta["gradient_tokens"] == ["hero"]
+
+
 async def test_meta_gives_the_editor_its_choices(make_user):
     admin = await _admin(make_user)
     meta = (await admin.get("/platform-admin/ui/meta")).json()

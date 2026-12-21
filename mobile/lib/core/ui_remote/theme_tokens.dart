@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/painting.dart';
 
 /// The app's look as the server publishes it (admin panel → «Дизайн»).
@@ -30,6 +32,48 @@ Color? parseHexColor(Object? value) {
   final rgb = int.parse(match.group(1)!, radix: 16);
   final alpha = match.group(2) == null ? 0xFF : int.parse(match.group(2)!, radix: 16);
   return Color((alpha << 24) | rgb);
+}
+
+/// A two-colour gradient from the server. Angle as in CSS: 0 = bottom to top, 90 = left to right.
+class UiGradient {
+  const UiGradient(this.from, this.to, {this.angle = 135});
+
+  final Color from, to;
+  final int angle;
+
+  static UiGradient? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final from = parseHexColor(json['from']);
+    final to = parseHexColor(json['to']);
+    if (from == null || to == null) return null;
+    final angle = json['angle'];
+    return UiGradient(from, to, angle: angle is int ? angle % 360 : 135);
+  }
+
+  /// The same gradient for Flutter: CSS angle → begin/end points on the box's edges.
+  LinearGradient get linear {
+    final rad = angle * math.pi / 180;
+    final dx = math.sin(rad), dy = -math.cos(rad);
+    // Stretch so the line reaches the box's corners, as CSS does.
+    final k = 1 / math.max(dx.abs(), dy.abs());
+    return LinearGradient(
+      begin: Alignment(-dx * k, -dy * k),
+      end: Alignment(dx * k, dy * k),
+      colors: [from, to],
+    );
+  }
+
+  /// Text on this gradient: light on a dark one, dark on a light one.
+  Color get foreground {
+    final l = (from.computeLuminance() + to.computeLuminance()) / 2;
+    return l > 0.45 ? const Color(0xFF16201A) : const Color(0xFFFFFFFF);
+  }
+
+  @override
+  bool operator ==(Object other) => other is UiGradient && other.from == from && other.to == to && other.angle == angle;
+
+  @override
+  int get hashCode => Object.hash(from, to, angle);
 }
 
 class ThemeRadii {
@@ -66,6 +110,8 @@ class ThemeTokens {
     this.radii = const ThemeRadii(),
     this.light = const {},
     this.dark = const {},
+    this.lightGradients = const {},
+    this.darkGradients = const {},
   });
 
   /// The app's own look: what it shows before the server answers, or without a server.
@@ -77,6 +123,9 @@ class ThemeTokens {
 
   /// Only the colours the server changed, by token name (`acc`, `bg`, …).
   final Map<String, Color> light, dark;
+
+  /// Colours drawn as a gradient (for now only `hero`, the big coloured cards).
+  final Map<String, UiGradient> lightGradients, darkGradients;
 
   String get fontFamily => uiFonts[font] ?? uiFonts['manrope']!;
 
@@ -91,12 +140,23 @@ class ThemeTokens {
       };
     }
 
+    final gradients = json['gradients'];
+    Map<String, UiGradient> readGradients(Object? map) {
+      if (map is! Map) return const {};
+      return {
+        for (final e in map.entries)
+          if (e.key is String && UiGradient.fromJson(e.value) != null) e.key as String: UiGradient.fromJson(e.value)!,
+      };
+    }
+
     final font = json['font'];
     return ThemeTokens(
       font: font is String && uiFonts.containsKey(font) ? font : 'manrope',
       radii: ThemeRadii.fromJson(json['radius']),
       light: read(colors is Map ? colors['light'] : null),
       dark: read(colors is Map ? colors['dark'] : null),
+      lightGradients: readGradients(gradients is Map ? gradients['light'] : null),
+      darkGradients: readGradients(gradients is Map ? gradients['dark'] : null),
     );
   }
 
@@ -106,11 +166,16 @@ class ThemeTokens {
       other.font == font &&
       other.radii == radii &&
       _sameColors(other.light, light) &&
-      _sameColors(other.dark, dark);
+      _sameColors(other.dark, dark) &&
+      _sameGradients(other.lightGradients, lightGradients) &&
+      _sameGradients(other.darkGradients, darkGradients);
 
   @override
   int get hashCode => Object.hash(font, radii, Object.hashAllUnordered(light.entries.map((e) => Object.hash(e.key, e.value))),
-      Object.hashAllUnordered(dark.entries.map((e) => Object.hash(e.key, e.value))));
+      Object.hashAllUnordered(dark.entries.map((e) => Object.hash(e.key, e.value))), lightGradients.length, darkGradients.length);
+
+  static bool _sameGradients(Map<String, UiGradient> a, Map<String, UiGradient> b) =>
+      a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
 
   static bool _sameColors(Map<String, Color> a, Map<String, Color> b) =>
       a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
