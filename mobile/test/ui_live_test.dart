@@ -62,4 +62,16 @@ void main() {
     await container.read(uiBundleProvider.notifier).refresh(force: true);
     expect(container.read(uiBundleProvider).revision, 4);
   });
+
+  test('only a preview can show a draft, and says so', () {
+    final draftJson = {
+      'revision': 3,
+      'draft': true,
+      'theme': {'font': 'rubik'}
+    };
+    expect(UiBundle.fromJson(draftJson, preview: true).draft, isTrue);
+    // The public bundle never marks itself a draft.
+    expect(UiBundle.fromJson(draftJson).draft, isFalse);
+    expect(UiBundle.fromJson({'revision': 3, 'draft': false}, preview: true).draft, isFalse);
+  });
 }

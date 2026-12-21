@@ -399,6 +399,9 @@ class UiVersionOut(BaseModel):
     updated_at: UtcDateTime
     published_by: int | None
     published_at: UtcDateTime | None
+    # Only in the answer to a save or a publication: how many open apps were told at once
+    # (phones in the background or without a live connection pick it up later).
+    delivered: int | None = None
 
 
 class UiMeta(BaseModel):

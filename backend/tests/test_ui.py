@@ -247,6 +247,47 @@ async def test_preview_bundle_shows_the_newest_draft_to_admins_only(make_user, c
     assert public["screens"] == {}
 
 
+async def test_preview_after_a_publication_shows_it_not_an_older_draft(make_user):
+    admin = await _admin(make_user)
+    leftover = (await admin.post("/platform-admin/ui/versions", json={"body": {"theme": {"font": "nunito"}}})).json()
+    work = (await admin.post("/platform-admin/ui/versions", json={"body": {"theme": {"font": "rubik"}}})).json()
+    preview = (await admin.get("/platform-admin/ui/preview-bundle")).json()
+    assert preview["theme"]["font"] == "rubik"
+    assert preview["draft"] is True
+
+    await admin.post(f"/platform-admin/ui/versions/{work['id']}/publish")
+    # The old draft is still there, but the phone must show what was just published.
+    preview = (await admin.get("/platform-admin/ui/preview-bundle")).json()
+    assert preview["theme"]["font"] == "rubik"
+    assert preview["revision"] == 1
+    assert preview["draft"] is False
+
+    # Work goes on in the old draft again: now it is the newest thing to preview.
+    await admin.put(f"/platform-admin/ui/versions/{leftover['id']}", json={"body": {"theme": {"font": "inter"}}})
+    preview = (await admin.get("/platform-admin/ui/preview-bundle")).json()
+    assert preview["theme"]["font"] == "inter"
+    assert preview["draft"] is True
+
+
+async def test_a_slow_request_does_not_cache_the_old_bundle_after_a_publication(monkeypatch):
+    from app.modules.ui import repository, service
+
+    real_published = repository.published
+
+    async def published_then_publication(conn):
+        row = await real_published(conn)
+        service.forget_cache()  # a publication lands while this request is still busy
+        return row
+
+    monkeypatch.setattr(repository, "published", published_then_publication)
+    await service.bundle(3)
+    # What it read is already old: the next request must ask the database again.
+    assert 3 not in service._cache
+    monkeypatch.setattr(repository, "published", real_published)
+    await service.bundle(3)
+    assert 3 in service._cache
+
+
 async def test_meta_gives_the_editor_its_choices(make_user):
     admin = await _admin(make_user)
     meta = (await admin.get("/platform-admin/ui/meta")).json()
@@ -301,7 +342,8 @@ async def test_open_apps_hear_about_a_new_design_at_once(make_user):
         await admin.put(f"/platform-admin/ui/versions/{version_id}", json={"body": {"theme": {"font": "rubik"}}})
         assert len(ui_messages(admin_conn)) == 2
 
-        await admin.post(f"/platform-admin/ui/versions/{version_id}/publish")
+        r = await admin.post(f"/platform-admin/ui/versions/{version_id}/publish")
+        assert r.json()["delivered"] == 2  # the admin panel says how many open apps were told
         assert ui_messages(user_conn) == [{"type": "ui", "revision": 1}]
         assert ui_messages(admin_conn)[-1] == {"type": "ui", "revision": 1}
     finally:

@@ -20,6 +20,7 @@ class UiBundle {
     this.nav = const {},
     this.linkDomains = const [],
     this.preview = false,
+    this.draft = false,
   });
 
   /// 0: nothing published, or no answer from the server yet.
@@ -40,6 +41,9 @@ class UiBundle {
 
   /// A platform admin's view of the newest draft (Настройки → «Черновик дизайна»).
   final bool preview;
+
+  /// In preview: an unpublished draft is shown (not the published version).
+  final bool draft;
 
   static const builtIn = UiBundle(revision: 0, theme: ThemeTokens.builtIn);
 
@@ -65,6 +69,7 @@ class UiBundle {
       },
       linkDomains: domains is List ? domains.whereType<String>().toList() : const [],
       preview: preview,
+      draft: preview && json['draft'] == true,
     );
   }
 }
@@ -198,4 +203,5 @@ class UiBundleNotifier extends Notifier<UiBundle> {
 final uiBundleProvider = NotifierProvider<UiBundleNotifier, UiBundle>(UiBundleNotifier.new);
 
 /// The layout of one screen: the server's, or the app's own when the server sets none.
-UiScreen uiScreen(WidgetRef ref, String key, UiScreen builtIn) => ref.watch(uiBundleProvider.select((b) => b.screens[key])) ?? builtIn;
+UiScreen uiScreen(WidgetRef ref, String key, UiScreen builtIn) =>
+    ref.watch(uiBundleProvider.select((b) => b.screens[key])) ?? builtIn;

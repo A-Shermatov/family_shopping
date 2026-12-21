@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/circles/circles_data.dart';
@@ -71,7 +71,10 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _push = ref.read(pushServiceProvider).foreground.stream.listen((_) => _check());
+    _push = ref.read(pushServiceProvider).foreground.stream.listen((_) {
+      _check();
+      _checkDesign();
+    });
     _connect();
     _startPolling();
   }
@@ -193,8 +196,11 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
         ref.read(uiBundleProvider.notifier).refresh(); // and a design published meanwhile
       case 'ui':
         // A design was published in the admin panel (or, for admins, a draft saved): apply it now.
-        final draft = msg['draft'] == true;
-        if (!draft || ref.read(uiPreviewProvider)) ref.read(uiBundleProvider.notifier).refresh(force: true);
+        if (msg['draft'] != true || ref.read(uiPreviewProvider)) {
+          ref.read(uiBundleProvider.notifier).refresh(force: true);
+        } else {
+          _offerDraftPreview();
+        }
       case 'changed':
         for (final id in (msg['circle_ids'] as List? ?? const [])) {
           refreshCircle(ref, id as int);
@@ -212,7 +218,9 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
     debugPrint('LiveSync: socket closed (code $code${error == null ? '' : ', $error'})');
     _setStatus(
       LiveState.offline,
-      error != null ? _describe(error) : (code == 4401 ? 'вход устарел, обновляю' : 'соединение закрыто (код ${code ?? '—'})'),
+      error != null
+          ? _describe(error)
+          : (code == 4401 ? 'вход устарел, обновляю' : 'соединение закрыто (код ${code ?? '—'})'),
     );
     if (code == 4401) {
       // Access token expired: any authenticated call refreshes it, then reconnect at once.
@@ -241,8 +249,28 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
   void _startPolling() {
     _poll?.cancel();
     _poll = Timer.periodic(LiveSync.fallbackPoll, (_) {
-      if (!_live) _check();
+      if (!_live) {
+        _check();
+        _checkDesign(); // without the socket a new design would wait for the next app start
+      }
     });
+  }
+
+  void _checkDesign() {
+    if (mounted) ref.read(uiBundleProvider.notifier).refresh();
+  }
+
+  /// An admin saved a design draft, but this phone shows the published look: offer the draft.
+  void _offerDraftPreview() {
+    scaffoldMessengerKey.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: const Text('В админке сохранён черновик дизайна'),
+        action: SnackBarAction(
+          label: 'Показать',
+          onPressed: () => ref.read(uiPreviewProvider.notifier).set(true),
+        ),
+      ));
   }
 
   /// One cheap version check of the current circle (+ send what was queued offline).

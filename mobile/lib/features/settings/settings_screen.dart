@@ -152,7 +152,11 @@ class SettingsScreen extends ConsumerWidget {
           const SectionLabel('Оформление'),
           Row(
             children: [
-              for (final (m, label) in [(ThemeMode.system, 'Как в системе'), (ThemeMode.light, 'Светлая'), (ThemeMode.dark, 'Тёмная')]) ...[
+              for (final (m, label) in [
+                (ThemeMode.system, 'Как в системе'),
+                (ThemeMode.light, 'Светлая'),
+                (ThemeMode.dark, 'Тёмная')
+              ]) ...[
                 Expanded(child: _ThemeTile(mode: m, label: label, selected: mode == m, onTap: () => setTheme(m))),
                 if (m != ThemeMode.dark) const SizedBox(width: 8),
               ],
@@ -172,6 +176,8 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ),
             ),
+            const SizedBox(height: 8),
+            const _DesignNow(),
           ],
           const SectionLabel('Уведомления'),
           notifications.when(
@@ -207,7 +213,8 @@ class SettingsScreen extends ConsumerWidget {
                 ListTile(
                   leading: const Icon(Icons.dns_outlined),
                   title: const Text('Сервер', style: TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text(ServerUrlNotifier.display(ref.watch(serverUrlProvider)), style: TextStyle(color: c.muted)),
+                  subtitle:
+                      Text(ServerUrlNotifier.display(ref.watch(serverUrlProvider)), style: TextStyle(color: c.muted)),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => showServerSheet(context, ref),
                 ),
@@ -227,7 +234,8 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 ListTile(
                   leading: Icon(Icons.devices_other_rounded, color: c.danger),
-                  title: Text('Выйти со всех устройств', style: TextStyle(color: c.danger, fontWeight: FontWeight.w800)),
+                  title:
+                      Text('Выйти со всех устройств', style: TextStyle(color: c.danger, fontWeight: FontWeight.w800)),
                   subtitle: Text('Если телефон потерян или чужой', style: TextStyle(color: c.muted, fontSize: 12.5)),
                   onTap: () async {
                     if (!await confirm(context, title: 'Выйти со всех устройств?', ok: 'Выйти', danger: true)) return;
@@ -303,7 +311,9 @@ class _ThemeTile extends StatelessWidget {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: SizedBox(height: 72, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [half(left), half(right)])),
+                child: SizedBox(
+                    height: 72,
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [half(left), half(right)])),
               ),
               const SizedBox(height: 8),
               Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
@@ -314,7 +324,6 @@ class _ThemeTile extends StatelessWidget {
     );
   }
 }
-
 
 /// Whether changes from other phones arrive at once (WebSocket) or only by the periodic check.
 class _LiveStatusTile extends ConsumerWidget {
@@ -338,6 +347,40 @@ class _LiveStatusTile extends ConsumerWidget {
       leading: Icon(icon, color: color),
       title: const Text('Живые обновления', style: TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text(text, style: TextStyle(color: c.muted, fontSize: 12.5)),
+    );
+  }
+}
+
+/// Which design this phone shows right now, with a manual check (for admins testing the panel).
+class _DesignNow extends ConsumerWidget {
+  const _DesignNow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final bundle = ref.watch(uiBundleProvider);
+    final String now;
+    if (bundle.draft) {
+      now = 'Черновик из админки (не опубликован)';
+    } else if (bundle.revision == 0) {
+      now = 'Встроенный: в админке ничего не опубликовано';
+    } else {
+      now = 'Опубликованная ревизия ${bundle.revision}';
+    }
+    return CardBox(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(
+        title: const Text('Дизайн на телефоне', style: TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(now, style: TextStyle(color: c.muted, fontSize: 12.5)),
+        trailing: IconButton(
+          tooltip: 'Проверить сейчас',
+          icon: const Icon(Icons.refresh_rounded),
+          onPressed: () async {
+            await ref.read(uiBundleProvider.notifier).refresh(force: true);
+            showMessage('Дизайн проверен');
+          },
+        ),
+      ),
     );
   }
 }

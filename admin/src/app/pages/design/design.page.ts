@@ -112,6 +112,17 @@ const STATUS: Record<UiVersion['status'], { label: string; cls: string }> = {
   archived: { label: 'В истории', cls: 'neutral' },
 };
 
+/** «Sent to 3 open apps»: so it is clear whether phones heard about it at once. */
+function publishReach(n: number | null | undefined): string {
+  if (!n) return 'Открытых приложений сейчас нет: телефоны получат дизайн, когда приложение откроют.';
+  return `Сразу применится в открытых приложениях: ${n}.`;
+}
+
+function draftReach(n: number | null | undefined): string {
+  if (!n) return 'Ваше приложение сейчас не на связи: черновик подтянется, когда его откроете.';
+  return 'На телефоне администратора он появится сразу, если включён «Черновик дизайна» в настройках.';
+}
+
 /** The app's theme (colours, font, corner radii), published to every phone. */
 @Component({
   selector: 'app-design',
@@ -681,9 +692,10 @@ export class DesignPage {
   async save(): Promise<void> {
     this.busy.set(true);
     try {
-      if (await this.persist()) {
+      const saved = await this.persist();
+      if (saved) {
         await this.refresh();
-        this.toasts.show('Черновик сохранён');
+        this.toasts.show(`Черновик сохранён. ${draftReach(saved.delivered)}`);
       }
     } catch (e) {
       this.toasts.error(e);
@@ -703,7 +715,7 @@ export class DesignPage {
       this.draftId.set(null);
       await this.refresh();
       this.startFrom(published);
-      this.toasts.show(`Опубликовано: ревизия ${published.revision}`);
+      this.toasts.show(`Опубликовано: ревизия ${published.revision}. ${publishReach(published.delivered)}`);
     } catch (e) {
       this.toasts.error(e);
     } finally {

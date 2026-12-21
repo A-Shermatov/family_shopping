@@ -209,6 +209,8 @@ export interface UiVersion {
   updated_at: string;
   published_by: number | null;
   published_at: string | null;
+  /** Only in the answer to a save or publication: how many open apps were told at once. */
+  delivered?: number | null;
 }
 
 export interface UiMeta {
