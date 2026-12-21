@@ -1,6 +1,6 @@
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 
 from app.core.request import client_ip
 from app.core.schemas import OkResponse
@@ -23,7 +23,7 @@ from app.modules.platform_admin.schemas import (
     TemporaryPasswordOut,
     TransferOwnerIn,
 )
-from app.modules.ui.schemas import UiMeta, UiVersionIn, UiVersionOut
+from app.modules.ui.schemas import UiImageOut, UiMeta, UiStatOut, UiVersionIn, UiVersionOut
 
 router = APIRouter(prefix="/platform-admin", tags=["platform-admin"])
 Admin = Annotated[CurrentUser, Depends(require_platform_admin)]
@@ -252,3 +252,13 @@ async def ui_delete_draft(version_id: int, admin: Admin, request: Request) -> Ok
 @router.post("/ui/versions/{version_id}/publish", response_model=UiVersionOut)
 async def ui_publish(version_id: int, admin: Admin, request: Request) -> UiVersionOut:
     return await service.ui_publish(ctx(admin, request), version_id)
+
+
+@router.post("/ui/images", response_model=UiImageOut, status_code=201)
+async def ui_upload_image(file: Annotated[UploadFile, File()], admin: Admin, request: Request) -> UiImageOut:
+    return await service.ui_upload_image(ctx(admin, request), file)
+
+
+@router.get("/ui/stats", response_model=list[UiStatOut])
+async def ui_stats(admin: Admin, days: Annotated[int, Query(ge=1, le=365)] = 30) -> list[UiStatOut]:
+    return await service.ui_stats(days)

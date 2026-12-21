@@ -100,7 +100,12 @@ class UiBundle {
           ? UiBlock.fromJson({
               'id': announcement['id'],
               'type': 'banner',
-              'props': {'title': announcement['title'], 'text': announcement['text'], 'button': announcement['button']},
+              'props': {
+                'title': announcement['title'],
+                'text': announcement['text'],
+                'button': announcement['button'],
+                'image': announcement['image'],
+              },
               'action': announcement['action'],
               'show': announcement['show'],
             })

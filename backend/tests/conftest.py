@@ -29,6 +29,8 @@ from app.modules.ui import service as ui_service
 
 TABLES_TO_CLEAN = [
     "ui_versions",
+    "ui_images",
+    "ui_block_stats",
     "incomes",
     "income_sources",
     "quick_buttons",

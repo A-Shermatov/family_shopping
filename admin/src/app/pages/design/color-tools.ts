@@ -1,7 +1,9 @@
-import { Component, input, output } from '@angular/core';
+import { Component, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
+import { API, AdminApi } from '../../core/api.service';
 import { UiGradient } from '../../core/models';
+import { Toasts } from '../../core/ui';
 
 /** The browser's eyedropper: picks a colour anywhere on the screen (Chrome, Edge, Opera). */
 interface EyeDropperResult {
@@ -160,5 +162,66 @@ export class GradientFieldComponent {
     if (!g) return;
     const angle = Math.max(0, Math.min(359, Math.round(Number(raw) || 0)));
     this.changed.emit({ ...g, angle });
+  }
+}
+
+/** A picture for a banner or the announcement: uploaded to the server, kept by its key. */
+@Component({
+  selector: 'app-image-field',
+  template: `
+    <div class="img">
+      @if (value(); as key) {
+        <img [src]="url(key)" alt="" />
+      }
+      <div class="btns">
+        <label class="btn small">
+          {{ value() ? 'Другая картинка' : 'Добавить картинку' }}
+          <input type="file" accept="image/png,image/jpeg,image/webp" hidden (change)="upload($any($event.target))" />
+        </label>
+        @if (value()) {
+          <button type="button" class="btn small ghost" (click)="changed.emit(null)">Убрать</button>
+        }
+        @if (busy()) {
+          <small class="muted">Загружаю…</small>
+        }
+      </div>
+      <small class="muted">PNG, JPEG или WEBP до 1 МБ. Лучше широкая, примерно 3:1.</small>
+    </div>
+  `,
+  styles: `
+    .img { display: flex; flex-direction: column; gap: 6px; }
+    img { width: 100%; max-width: 360px; max-height: 140px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); }
+    .btns { display: flex; gap: 8px; align-items: center; }
+    label.btn { cursor: pointer; }
+  `,
+})
+export class ImageFieldComponent {
+  private readonly api = inject(AdminApi);
+  private readonly toasts = inject(Toasts);
+  readonly value = input<string | null | undefined>(null);
+  readonly changed = output<string | null>();
+  readonly busy = signal(false);
+
+  url(key: string): string {
+    return `${API}/ui/images/${key}`;
+  }
+
+  async upload(target: HTMLInputElement): Promise<void> {
+    const file = target.files?.[0];
+    target.value = '';
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      this.toasts.show('Картинка больше 1 МБ: уменьшите её', true);
+      return;
+    }
+    this.busy.set(true);
+    try {
+      const { key } = await this.api.uploadUiImage(file);
+      this.changed.emit(key);
+    } catch (e) {
+      this.toasts.error(e);
+    } finally {
+      this.busy.set(false);
+    }
   }
 }

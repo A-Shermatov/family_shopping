@@ -221,6 +221,7 @@ export interface UiAnnouncement {
   button?: string | null;
   action?: { type: 'navigate'; route: string } | { type: 'open_url'; url: string } | null;
   show?: { from?: string | null; to?: string | null } | null;
+  image?: string | null;
 }
 
 export interface UiQuickDefault {
@@ -277,4 +278,12 @@ export interface UiMeta {
   text_keys?: string[];
   personal_categories?: string[];
   json_schema: unknown;
+}
+
+/** Views and taps of one banner (or the announcement) over the chosen days. */
+export interface UiStat {
+  screen: string;
+  block_id: string;
+  views: number;
+  taps: number;
 }

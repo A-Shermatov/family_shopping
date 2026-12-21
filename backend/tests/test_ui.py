@@ -659,3 +659,56 @@ async def test_new_personal_space_starts_with_the_admin_quick_buttons(make_user)
     cats = {c["id"]: c["name"] for c in (await me.get(f"/circles/{personal['id']}/categories")).json()}
     assert cats[buttons[0]["category_id"]] == "Еда вне дома"
     assert buttons[1]["category_id"] is None
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+async def test_banner_picture_is_uploaded_once_and_served_to_anyone(make_user, client):
+    admin = await _admin(make_user)
+    user = await make_user()
+    files = {"file": ("promo.png", PNG, "image/png")}
+    assert (await user.post("/platform-admin/ui/images", files=files)).status_code == 403
+
+    r = await admin.post("/platform-admin/ui/images", files=files)
+    assert r.status_code == 201, r.text
+    key = r.json()["key"]
+    assert key.endswith(".png") and r.json()["url"] == f"/api/v1/ui/images/{key}"
+    # The same file again: the same key, no second copy.
+    assert (await admin.post("/platform-admin/ui/images", files=files)).json()["key"] == key
+
+    img = await client.get(f"/ui/images/{key}")
+    assert img.status_code == 200
+    assert img.content == PNG
+    assert img.headers["content-type"] == "image/png"
+    assert "immutable" in img.headers["cache-control"]
+
+    banner = {"id": "promo", "type": "banner", "props": {"title": "Скидки", "image": key}}
+    r = await admin.post(
+        "/platform-admin/ui/versions", json={"body": {"screens": {"shared_list_top": {"blocks": [banner]}}}}
+    )
+    assert r.status_code == 201, r.text
+
+    bad = await admin.post("/platform-admin/ui/images", files={"file": ("x.txt", b"hello", "text/plain")})
+    assert bad.status_code == 400
+    big = await admin.post("/platform-admin/ui/images", files={"file": ("x.png", PNG + b"\x00" * 1024 * 1024)})
+    assert big.status_code == 400
+    assert (await client.get("/ui/images/" + "0" * 64 + ".png")).status_code == 404
+
+
+async def test_banner_views_and_taps_add_up_for_the_admin(make_user, client):
+    admin = await _admin(make_user)
+    a, b = await make_user(), await make_user()
+    view = {"screen": "shared_list_top", "block_id": "promo", "kind": "view"}
+    tap = {**view, "kind": "tap"}
+    assert (await client.post("/ui/events", json={"events": [view]})).status_code == 401
+    assert (await a.post("/ui/events", json={"events": [view, tap]})).status_code == 200
+    assert (await b.post("/ui/events", json={"events": [view]})).status_code == 200
+    await b.post("/ui/events", json={"events": [{"screen": "announcement", "block_id": "a1", "kind": "view"}]})
+
+    stats = (await admin.get("/platform-admin/ui/stats?days=7")).json()
+    assert {"screen": "shared_list_top", "block_id": "promo", "views": 2, "taps": 1} in stats
+    assert {"screen": "announcement", "block_id": "a1", "views": 1, "taps": 0} in stats
+    assert (await a.get("/platform-admin/ui/stats")).status_code == 403
+    bad = {"events": [{"screen": "x", "block_id": "<script>", "kind": "view"}]}
+    assert (await a.post("/ui/events", json=bad)).status_code == 422

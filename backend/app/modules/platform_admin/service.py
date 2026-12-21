@@ -329,3 +329,15 @@ async def ui_publish(ctx: AdminContext, version_id: int) -> UiVersionOut:
         result = await ui_service.get_version(conn, published_id)
     result.delivered = await ui_service.announce_published(revision)
     return result
+
+
+async def ui_upload_image(ctx: AdminContext, file: Any) -> Any:
+    data = await file.read(ui_service.MAX_IMAGE_BYTES + 1)
+    result = await ui_service.save_image(data, ctx.admin_id)
+    async with db.transaction() as conn:
+        await _audit(conn, ctx, "ui.image_upload", "ui_image", None, key=result.key, size=len(data))
+    return result
+
+
+async def ui_stats(days: int) -> Any:
+    return await ui_service.stats(days)

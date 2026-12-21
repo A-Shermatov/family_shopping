@@ -136,6 +136,8 @@ IconName = Literal[
 Domain = Annotated[str, Field(max_length=253, pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")]
 BlockId = Annotated[str, Field(pattern=r"^[a-z0-9_-]{1,32}$")]
 ShortText = Annotated[str, Field(min_length=1, max_length=120)]
+# A picture uploaded in the admin panel: its SHA-256 and type, served at /ui/images/<key>.
+ImageKey = Annotated[str, Field(pattern=r"^[0-9a-f]{64}\.(png|jpg|webp)$")]
 LongText = Annotated[str, Field(min_length=1, max_length=300)]
 
 
@@ -232,6 +234,8 @@ class BannerProps(_Strict):
     button: ShortText | None = Field(default=None, description="Подпись кнопки; без неё нажимается весь баннер")
     # Own background instead of the tone's; the text turns light or dark to stay readable.
     gradient: Gradient | None = None
+    # A picture above the text (uploaded in the admin panel).
+    image: ImageKey | None = None
 
 
 class BannerBlock(_Block):
@@ -412,6 +416,7 @@ class Announcement(_Strict):
     button: ShortText | None = None
     action: Annotated[NavigateAction | OpenUrlAction, Field(discriminator="type")] | None = None
     show: ShowWindow | None = None
+    image: ImageKey | None = None
 
 
 class QuickDefault(_Strict):
@@ -624,3 +629,30 @@ DEFAULT_NAV = {
         {"tab": "circle", "label": "Круг", "icon": "group"},
     ],
 }
+
+
+# --- pictures and banner stats ---------------------------------------------------
+
+
+class UiImageOut(BaseModel):
+    key: str
+    url: str
+
+
+class UiEvent(_Strict):
+    """What a phone saw or tapped: a banner of a screen, or the announcement (screen ``announcement``)."""
+
+    screen: Annotated[str, Field(pattern=r"^[a-z_]{1,40}$")]
+    block_id: Annotated[str, Field(pattern=r"^[a-z0-9_-]{1,40}$")]
+    kind: Literal["view", "tap"]
+
+
+class UiEventsIn(_Strict):
+    events: Annotated[list[UiEvent], Field(min_length=1, max_length=50)]
+
+
+class UiStatOut(BaseModel):
+    screen: str
+    block_id: str
+    views: int
+    taps: int

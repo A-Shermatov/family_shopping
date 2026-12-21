@@ -10,13 +10,15 @@ import hashlib
 import json
 import logging
 import time
+from datetime import timedelta
 from typing import Any, get_args
 
 import aiomysql
 from pydantic import ValidationError
 
 from app.core.db import db
-from app.core.errors import Conflict, NotFound
+from app.core.errors import BadRequest, Conflict, NotFound
+from app.core.security import utcnow
 from app.modules.realtime.hub import hub
 from app.modules.ui import repository as repo
 from app.modules.ui.schemas import (
@@ -42,7 +44,10 @@ from app.modules.ui.schemas import (
     Tone,
     UiBody,
     UiBundle,
+    UiEvent,
+    UiImageOut,
     UiMeta,
+    UiStatOut,
     UiVersionOut,
 )
 
@@ -268,3 +273,57 @@ async def publish(conn: aiomysql.Connection, version_id: int, user_id: int) -> t
     await repo.publish(conn, version_id, revision=revision, user_id=user_id)
     await repo.trim_archived(conn, KEEP_ARCHIVED)
     return version_id, revision, rollback
+
+
+# --- pictures and banner stats ---------------------------------------------------
+
+MAX_IMAGE_BYTES = 1024 * 1024
+_IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
+
+
+def _image_ext(head: bytes) -> str | None:
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+async def save_image(data: bytes, user_id: int) -> UiImageOut:
+    if len(data) > MAX_IMAGE_BYTES:
+        raise BadRequest("Картинка больше 1 МБ: уменьшите её", code="ui_image_too_large")
+    ext = _image_ext(data[:16])
+    if ext is None:
+        raise BadRequest("Нужна картинка PNG, JPEG или WEBP", code="ui_image_bad_type")
+    key = f"{hashlib.sha256(data).hexdigest()}.{ext}"
+    async with db.transaction() as conn:
+        await repo.save_image(conn, key=key, content_type=_IMAGE_TYPES[ext], data=data, user_id=user_id)
+    return UiImageOut(key=key, url=f"/api/v1/ui/images/{key}")
+
+
+async def image(key: str) -> tuple[bytes, str]:
+    async with db.connection() as conn:
+        row = await repo.get_image(conn, key)
+    if row is None:
+        raise NotFound("Картинка не найдена", "ui_image_not_found")
+    return bytes(row["data"]), row["content_type"]
+
+
+async def record_events(events: list[UiEvent]) -> None:
+    counts: dict[tuple[str, str], list[int]] = {}
+    for e in events:
+        c = counts.setdefault((e.screen, e.block_id), [0, 0])
+        c[0 if e.kind == "view" else 1] += 1
+    async with db.transaction() as conn:
+        await repo.add_stats(conn, utcnow().date(), [(s, b, v, t) for (s, b), (v, t) in sorted(counts.items())])
+
+
+async def stats(days: int) -> list[UiStatOut]:
+    since = utcnow().date() - timedelta(days=days - 1)
+    async with db.connection() as conn:
+        rows = await repo.stats_since(conn, since)
+    return [
+        UiStatOut(screen=r["screen"], block_id=r["block_id"], views=int(r["views"]), taps=int(r["taps"])) for r in rows
+    ]
