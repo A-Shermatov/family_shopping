@@ -52,7 +52,7 @@ Future<void> showServerSheet(BuildContext context, WidgetRef ref) {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Адрес, где запущен сервер семейного трекера. Обычно его даёт администратор.',
+            'Адрес, где запущен сервер приложения «Харид». Обычно его даёт администратор.',
             style: TextStyle(color: c.muted),
           ),
           const SizedBox(height: 12),

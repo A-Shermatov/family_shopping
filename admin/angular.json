@@ -27,7 +27,7 @@
             "tsConfig": "tsconfig.app.json",
             "inlineStyleLanguage": "scss",
             "baseHref": "/admin/",
-            "assets": [],
+            "assets": [{ "glob": "**/*", "input": "public" }],
             "styles": [
               "src/styles.scss"
             ]

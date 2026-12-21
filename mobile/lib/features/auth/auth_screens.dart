@@ -35,7 +35,7 @@ class _AuthLayout extends StatelessWidget {
               width: 56,
               height: 56,
               decoration: BoxDecoration(color: c.acc, borderRadius: BorderRadius.circular(18)),
-              child: Icon(Icons.shopping_bag_outlined, color: c.accFg, size: 28),
+              child: Icon(Icons.receipt_long_outlined, color: c.accFg, size: 28),
             ),
             const SizedBox(height: 20),
             Text(title, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -.4)),
