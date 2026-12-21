@@ -192,9 +192,9 @@ class _QuickExpenseFormState extends ConsumerState<_QuickExpenseForm> {
               for (final k in const ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'del'])
                 Material(
                   color: c.card,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(context.shape.cardLike(16)),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(context.shape.cardLike(16)),
                     onTap: () => _press(k),
                     child: Center(
                       child: k == 'del'

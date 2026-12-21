@@ -348,7 +348,7 @@ class UiFabRow extends StatelessWidget {
             heroTag: '$heroPrefix-$i',
             backgroundColor: buttons[i].primary ? c.acc : c.card,
             foregroundColor: buttons[i].primary ? c.accFg : c.accInk,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(20))),
             onPressed: () => onAction(buttons[i].action),
             icon: Icon(uiIcon(buttons[i].icon) ?? Icons.add_rounded),
             label: Text(buttons[i].label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),

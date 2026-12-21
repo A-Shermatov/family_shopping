@@ -30,7 +30,7 @@ Future<void> showCircleSwitcher(BuildContext context) {
                 ),
                 for (final circle in circles)
                   ListTile(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
                     tileColor: circle.id == current?.id ? c.accSoft : null,
                     leading: circle.isPersonal
                         ? CircleAvatar(backgroundColor: c.accSoft, child: Icon(Icons.account_balance_wallet_outlined, color: c.accInk))
@@ -45,7 +45,7 @@ Future<void> showCircleSwitcher(BuildContext context) {
                   ),
                 if (!circles.any((x) => x.isPersonal))
                   ListTile(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
                     leading: CircleAvatar(backgroundColor: c.accSoft, child: Icon(Icons.account_balance_wallet_outlined, color: c.accInk)),
                     title: const Text('Моё — личные расходы', style: TextStyle(fontWeight: FontWeight.w800)),
                     subtitle: const Text('Проезд, обед, такси… видите только вы'),
@@ -59,7 +59,7 @@ Future<void> showCircleSwitcher(BuildContext context) {
                   ),
                 const SizedBox(height: 4),
                 ListTile(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
                   leading: Icon(Icons.add_circle_outline_rounded, color: c.accInk),
                   title: Text('Создать или вступить', style: TextStyle(color: c.accInk, fontWeight: FontWeight.w800)),
                   onTap: () {

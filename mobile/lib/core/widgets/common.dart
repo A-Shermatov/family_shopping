@@ -242,7 +242,7 @@ class EmptyView extends StatelessWidget {
           Container(
             width: 64,
             height: 64,
-            decoration: BoxDecoration(color: c.accSoft, borderRadius: BorderRadius.circular(20)),
+            decoration: BoxDecoration(color: c.accSoft, borderRadius: BorderRadius.circular(context.shape.cardLike(20))),
             child: Icon(icon, color: c.accInk, size: 30),
           ),
           const SizedBox(height: 14),

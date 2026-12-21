@@ -180,6 +180,10 @@ class AppShape extends ThemeExtension<AppShape> {
 
   factory AppShape.fromRadii(ThemeRadii r) => AppShape(card: r.card, field: r.field, button: r.button, sheet: r.sheet);
 
+  /// A card-like surface drawn [r] round in the built-in look (card 20), following the admin's
+  /// «Карточки»: 0 makes every such surface square, 30 makes it rounder in proportion.
+  double cardLike(double r) => card * r / 20;
+
   @override
   AppShape copyWith() => this;
 

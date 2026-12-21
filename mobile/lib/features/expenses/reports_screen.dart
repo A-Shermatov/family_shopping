@@ -95,7 +95,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               const UiSlot('reports_top'), // banners from the admin panel, if any
               Container(
                 padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(color: c.sunk, borderRadius: BorderRadius.circular(16)),
+                decoration: BoxDecoration(color: c.sunk, borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
                 child: Row(
                   children: [
                     for (final (p, label) in [(ReportPeriod.day, 'День'), (ReportPeriod.week, 'Неделя'), (ReportPeriod.month, 'Месяц')])
@@ -171,7 +171,7 @@ class _Summary extends ConsumerWidget {
           children: [
             Container(
               padding: const EdgeInsets.all(18),
-              decoration: c.heroBox(24),
+              decoration: c.heroBox(context.shape.cardLike(24)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -347,9 +347,9 @@ class _ExpensesList extends ConsumerWidget {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Material(
                       color: c.card,
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
                       child: ListTile(
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(18))),
                         onLongPress: () => _delete(context, ref, e),
                         leading: Avatar(letter: e.paidBy?.initial ?? '?', seed: e.paidBy?.id ?? 0),
                         title: Text(e.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),

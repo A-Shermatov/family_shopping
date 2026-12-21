@@ -197,7 +197,7 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: c.heroBox(24),
+                decoration: c.heroBox(context.shape.cardLike(24)),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -233,7 +233,7 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                               height: 52,
                               alignment: Alignment.centerLeft,
                               padding: const EdgeInsets.symmetric(horizontal: 16),
-                              decoration: BoxDecoration(color: c.heroChip, borderRadius: BorderRadius.circular(16)),
+                              decoration: BoxDecoration(color: c.heroChip, borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
                               child: SelectableText(invite.code, style: TextStyle(color: c.heroFg, fontSize: 23, fontWeight: FontWeight.w800, letterSpacing: 3)),
                             ),
                           ),
@@ -273,9 +273,9 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                 const SizedBox(height: 10),
                 Material(
                   color: c.warn,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(context.shape.cardLike(16)),
                   child: ListTile(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
                     leading: Icon(Icons.how_to_reg_outlined, color: c.warnInk),
                     title: Text('Заявки на вступление: $pending', style: TextStyle(color: c.warnInk, fontWeight: FontWeight.w800)),
                     trailing: Icon(Icons.chevron_right_rounded, color: c.warnInk),

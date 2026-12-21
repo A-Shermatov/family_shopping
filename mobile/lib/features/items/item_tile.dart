@@ -48,13 +48,13 @@ class ItemTile extends StatelessWidget {
     return Material(
       color: dimmed ? Colors.transparent : c.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
         side: dimmed
             ? BorderSide(color: c.line, width: 1.5)
             : BorderSide(color: isSelected ? c.acc : Colors.transparent, width: 2),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
         onTap: onTap,
         onLongPress: onLongPress,
         child: Padding(

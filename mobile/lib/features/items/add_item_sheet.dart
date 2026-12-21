@@ -538,11 +538,11 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
         const SizedBox(height: 10),
         Material(
           color: _urgent ? c.warn : c.sunk,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(context.shape.cardLike(16)),
           child: SwitchListTile(
             value: _urgent,
             onChanged: (v) => setState(() => _urgent = v),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
             title: const Text('Срочно', style: TextStyle(fontWeight: FontWeight.w800)),
             subtitle: Text('Все участники получат уведомление', style: TextStyle(color: c.muted, fontSize: 12)),
           ),
@@ -577,11 +577,11 @@ class _DestCard extends StatelessWidget {
     return Material(
       color: selected ? c.accSoft : c.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(context.shape.cardLike(16)),
         side: BorderSide(color: selected ? c.acc : c.line, width: 2),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(context.shape.cardLike(16)),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),

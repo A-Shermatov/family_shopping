@@ -299,11 +299,11 @@ class _ThemeTile extends StatelessWidget {
     return Material(
       color: c.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
         side: BorderSide(color: selected ? c.acc : Colors.transparent, width: 2),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(8),

@@ -73,11 +73,11 @@ class _CircleSettingsFormState extends ConsumerState<_CircleSettingsForm> {
         const SizedBox(height: 14),
         Material(
           color: c.sunk,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(context.shape.cardLike(16)),
           child: SwitchListTile(
             value: _balances,
             onChanged: (v) => setState(() => _balances = v),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
             title: const Text('Кто кому должен', style: TextStyle(fontWeight: FontWeight.w800)),
             subtitle: Text('Общие расходы делятся поровну между участниками', style: TextStyle(color: c.muted, fontSize: 12)),
           ),

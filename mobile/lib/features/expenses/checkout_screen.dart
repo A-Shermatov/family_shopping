@@ -354,7 +354,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: context.colors.sunk, borderRadius: BorderRadius.circular(16)),
+                    decoration: BoxDecoration(color: context.colors.sunk, borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
                     child: Row(
                       children: [
                         Icon(Icons.group_outlined, color: context.colors.accInk),
@@ -478,9 +478,9 @@ class _MetaButton extends StatelessWidget {
     final c = context.colors;
     return Material(
       color: c.card,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(context.shape.cardLike(16)),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(context.shape.cardLike(16)),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
