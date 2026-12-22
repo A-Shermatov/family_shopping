@@ -14,7 +14,8 @@ class DayGroup {
 DateTime _midnight(DateTime d) => DateTime(d.year, d.month, d.day);
 
 /// Groups the list by the day the items were added: only days on which something
-/// was added, newest day first. Inside a day: urgent first, then the newest on top.
+/// was added, newest day first. Inside a day: by the time added, the newest on top
+/// (urgent ones keep their «Срочно» mark but don't jump ahead).
 List<DayGroup> groupByDay(List<Item> items) {
   final byDay = <DateTime, List<Item>>{};
   for (final i in items) {
@@ -25,11 +26,10 @@ List<DayGroup> groupByDay(List<Item> items) {
     for (final d in days)
       DayGroup(
         d,
-        byDay[d]!
-          ..sort((a, b) {
-            if (a.isUrgent != b.isUrgent) return a.isUrgent ? -1 : 1;
-            return b.createdAt.compareTo(a.createdAt);
-          }),
+        byDay[d]!..sort((a, b) {
+          final byTime = b.createdAt.compareTo(a.createdAt);
+          return byTime != 0 ? byTime : b.id.compareTo(a.id);
+        }),
       ),
   ];
 }

@@ -23,7 +23,7 @@ void main() {
 
   final now = DateTime(2026, 12, 22, 12);
 
-  test('only days with additions, newest first; urgent then newest inside a day', () {
+  test('only days with additions, newest first; inside a day by the time added', () {
     final groups = groupByDay([
       _item(1, DateTime(2026, 12, 15, 9)),
       _item(2, DateTime(2026, 12, 22, 8)),
@@ -32,7 +32,7 @@ void main() {
       _item(5, DateTime(2026, 12, 21, 20)),
     ]);
     expect([for (final g in groups) g.day], [DateTime(2026, 12, 22), DateTime(2026, 12, 21), DateTime(2026, 12, 15)]);
-    expect([for (final i in groups.first.items) i.id], [4, 3, 2]);
+    expect([for (final i in groups.first.items) i.id], [3, 2, 4]);
   });
 
   test('day titles', () {
