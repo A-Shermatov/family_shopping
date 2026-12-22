@@ -57,4 +57,14 @@ void main() {
     await tester.pumpWidget(tile(false));
     expect(find.byKey(const ValueKey('item-new-7')), findsNothing);
   });
+
+  test('newestFirst: one order for shops, filters and «Взято» — urgent items do not jump ahead', () {
+    final sorted = newestFirst([
+      _item(1, DateTime(2026, 12, 20, 2, 43)),
+      _item(2, DateTime(2026, 12, 21, 20, 3), urgent: true),
+      _item(3, DateTime(2026, 12, 20, 2, 48)),
+      _item(4, DateTime(2026, 12, 20, 2, 48)),
+    ]);
+    expect(sorted.map((i) => i.id), [2, 4, 3, 1]);
+  });
 }

@@ -13,6 +13,15 @@ class DayGroup {
 
 DateTime _midnight(DateTime d) => DateTime(d.year, d.month, d.day);
 
+/// By the time added, the newest on top (equal times: the later id first).
+int byNewest(Item a, Item b) {
+  final byTime = b.createdAt.compareTo(a.createdAt);
+  return byTime != 0 ? byTime : b.id.compareTo(a.id);
+}
+
+/// A copy of [items] sorted [byNewest] — one order for every list and filter.
+List<Item> newestFirst(Iterable<Item> items) => items.toList()..sort(byNewest);
+
 /// Groups the list by the day the items were added: only days on which something
 /// was added, newest day first. Inside a day: by the time added, the newest on top
 /// (urgent ones keep their «Срочно» mark but don't jump ahead).
@@ -26,10 +35,7 @@ List<DayGroup> groupByDay(List<Item> items) {
     for (final d in days)
       DayGroup(
         d,
-        byDay[d]!..sort((a, b) {
-          final byTime = b.createdAt.compareTo(a.createdAt);
-          return byTime != 0 ? byTime : b.id.compareTo(a.id);
-        }),
+        byDay[d]!..sort(byNewest),
       ),
   ];
 }

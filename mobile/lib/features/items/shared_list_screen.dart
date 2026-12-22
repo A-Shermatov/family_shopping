@@ -263,7 +263,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
         ),
       );
 
-  /// Shops in alphabetical order, «Где угодно» last.
+  /// Shops in alphabetical order, «Где угодно» last; inside a shop the newest added on top.
   List<(String, List<Item>)> _groupByPlace(List<Item> items) {
     const anywhere = 'Где угодно';
     final groups = <String, List<Item>>{};
@@ -276,7 +276,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
     }
     final keys = groups.keys.toList()
       ..sort((a, b) => a.isEmpty ? 1 : (b.isEmpty ? -1 : a.compareTo(b)));
-    return [for (final k in keys) (names[k]!, groups[k]!)];
+    return [for (final k in keys) (names[k]!, groups[k]!..sort(byNewest))];
   }
 
   @override
@@ -290,12 +290,11 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
     final me = ref.watch(authControllerProvider).valueOrNull;
     final itemsAsync = ref.watch(sharedItemsProvider(circle.id));
     final items = itemsAsync.valueOrNull ?? const <Item>[];
-    final open = items.where((i) => i.status == 'open').toList()
-      ..sort((a, b) => (b.isUrgent ? 1 : 0).compareTo(a.isUrgent ? 1 : 0));
+    final open = newestFirst(items.where((i) => i.status == 'open'));
     _trackNew(circle, open, loaded: itemsAsync.hasValue && !itemsAsync.isLoading);
     final todayAdded = addedToday(items.where((i) => !i.isPersonal));
     final freshCount = open.where((i) => _fresh.contains(i.id)).length;
-    final taken = items.where((i) => i.status == 'assigned' && !i.isPersonal).toList();
+    final taken = newestFirst(items.where((i) => i.status == 'assigned' && !i.isPersonal));
     final shown = open.where(_matches).toList();
     final sum = open.fold<double>(0, (s, i) => s + (parseMoney(i.price) ?? 0));
     final urgent = open.where((i) => i.isUrgent).length;

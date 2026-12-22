@@ -12,6 +12,7 @@ import '../../core/ui_remote/ui_bundle.dart';
 import '../auth/auth_controller.dart';
 import '../circles/circles_data.dart';
 import 'add_item_sheet.dart';
+import 'day_groups.dart';
 import 'item_details_sheet.dart';
 import 'item_tile.dart';
 import 'items_data.dart';
@@ -36,8 +37,8 @@ class MyListScreen extends ConsumerWidget {
     final circle = ref.watch(circleProvider);
     final async = ref.watch(myItemsProvider(circle.id));
     final items = async.valueOrNull ?? const <Item>[];
-    final taken = items.where((i) => i.status == 'assigned' && !i.isPersonal).toList();
-    final own = items.where((i) => i.status == 'assigned' && i.isPersonal).toList();
+    final taken = newestFirst(items.where((i) => i.status == 'assigned' && !i.isPersonal));
+    final own = newestFirst(items.where((i) => i.status == 'assigned' && i.isPersonal));
     final all = [...taken, ...own];
     final sum = all.fold<double>(0, (s, i) => s + (parseMoney(i.price) ?? 0));
     final myGender = ref.watch(authControllerProvider).valueOrNull?.gender;
