@@ -58,6 +58,7 @@ def _circle_out(row: dict[str, Any]) -> CircleOut:
         monthly_budget=row["monthly_budget"],
         track_balances=bool(row["track_balances"]),
         created_at=row["created_at"],
+        new_count=int(row.get("new_count") or 0),
     )
 
 

@@ -4,7 +4,7 @@ from typing import Any
 
 import aiomysql
 
-from app.core.db import execute, execute_many, fetch_all, fetch_one, placeholders
+from app.core.db import execute, execute_many, fetch_all, fetch_one, fetch_value, placeholders
 
 
 async def upsert_device(conn: aiomysql.Connection, user_id: int, token: str, platform: str) -> None:
@@ -127,3 +127,25 @@ async def retry_later(conn: aiomysql.Connection, outbox_id: int, delay_seconds: 
         "UPDATE notification_outbox SET next_attempt_at = NOW(6) + INTERVAL %s SECOND, last_error = %s WHERE id = %s",
         (delay_seconds, error[:500], outbox_id),
     )
+
+
+async def skip_pending(conn: aiomysql.Connection, user_id: int, key_pattern: str, reason: str) -> int:
+    """Drop queued pushes the worker has not picked up yet (e.g. ones waiting for the morning)."""
+    return await execute(
+        conn,
+        "UPDATE notification_outbox SET status = 'skipped', last_error = %s "
+        "WHERE user_id = %s AND collapse_key LIKE %s AND status = 'pending' AND attempts = 0",
+        (reason, user_id, key_pattern),
+    )
+
+
+async def sent_since(conn: aiomysql.Connection, user_id: int, key_patterns: list[str], since: datetime) -> bool:
+    """Did any push with one of these keys reach the person's phones after ``since``?"""
+    like = " OR ".join("collapse_key LIKE %s" for _ in key_patterns)
+    value = await fetch_value(
+        conn,
+        f"SELECT 1 FROM notification_outbox WHERE user_id = %s AND status = 'sent' AND ({like}) "
+        "AND sent_at > %s LIMIT 1",
+        (user_id, *key_patterns, since),
+    )
+    return value is not None

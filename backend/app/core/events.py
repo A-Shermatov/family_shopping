@@ -24,6 +24,7 @@ JOIN_REQUESTED = "circles.join_requested"  # circle_id, request_id, user_id
 JOIN_DECIDED = "circles.join_decided"  # circle_id, user_id, approved
 ITEMS_CREATED = "items.created"  # circle_id, item_ids, user_id, urgent
 ITEMS_CLAIMED = "items.claimed"  # circle_id, item_ids, user_id
+LIST_SEEN = "items.list_seen"  # circle_id, user_id, since, until (the person looked at the shared list)
 PURCHASE_COMPLETED = "expenses.purchase_completed"  # circle_id, expense_id, user_id, item_ids, returned_ids
 EXPENSE_ADDED = "expenses.added"  # circle_id, expense_id, user_id, amount (checkout or standalone)
 

@@ -87,7 +87,16 @@ def _can_edit(m: Membership, row: dict[str, Any]) -> bool:
     return row["created_by"] == m.user_id or m.is_manager
 
 
-async def items_out(conn: aiomysql.Connection, m: Membership, rows: list[dict[str, Any]]) -> list[ItemOut]:
+def _is_new(m: Membership, row: dict[str, Any], seen: Any) -> bool:
+    """Someone else added it to the shared list after I last looked at it."""
+    return (
+        seen is not None and row["source"] != "personal" and row["created_by"] != m.user_id and row["created_at"] > seen
+    )
+
+
+async def items_out(
+    conn: aiomysql.Connection, m: Membership, rows: list[dict[str, Any]], *, seen: Any = None
+) -> list[ItemOut]:
     people = await users_service.people(
         conn, m.user_id, [r["created_by"] for r in rows] + [r["assignee_id"] for r in rows if r["assignee_id"]]
     )
@@ -114,6 +123,7 @@ async def items_out(conn: aiomysql.Connection, m: Membership, rows: list[dict[st
             purchased_at=r["purchased_at"],
             created_at=r["created_at"],
             can_edit=_can_edit(m, r),
+            is_new=_is_new(m, r, seen),
         )
         for r in rows
     ]
@@ -145,7 +155,21 @@ async def list_items(
             limit=limit + 1,
         )
         next_cursor = rows[limit - 1]["id"] if len(rows) > limit else None
-        return await items_out(conn, m, rows[:limit]), next_cursor
+        seen = await repo.seen_at(conn, m.user_id, m.circle_id)
+        return await items_out(conn, m, rows[:limit], seen=seen), next_cursor
+
+
+async def mark_seen(m: Membership) -> None:
+    """The person has looked at the shared list: nothing in it is «новое» for them any more.
+
+    Other modules react to ``LIST_SEEN`` (notifications take the «добавил(а)» pushes
+    of this circle out of the shade on all the person's phones).
+    """
+    async with db.transaction() as conn:
+        since = await repo.seen_at(conn, m.user_id, m.circle_id, for_update=True)
+        now = utcnow()
+        await repo.mark_seen(conn, m.user_id, m.circle_id, now)
+        await events.publish(conn, events.LIST_SEEN, circle_id=m.circle_id, user_id=m.user_id, since=since, until=now)
 
 
 async def get_item(m: Membership, item_id: int) -> ItemOut:

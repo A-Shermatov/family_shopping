@@ -35,6 +35,7 @@ TABLES_TO_CLEAN = [
     "income_sources",
     "quick_buttons",
     "circle_changes",
+    "circle_seen",
     "recurring_items",
     "settlements",
     "notification_outbox",

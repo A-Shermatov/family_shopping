@@ -92,7 +92,11 @@ class Circle {
     this.monthlyBudget,
     this.trackBalances = false,
     this.kind = 'family',
+    this.newCount = 0,
   });
+
+  /// Items others added to «Нужно купить» since I last looked at the list.
+  final int newCount;
 
   /// 'personal' — «Моё»: только свои расходы, без участников и списков.
   final String kind;
@@ -123,6 +127,7 @@ class Circle {
         monthlyBudget: j['monthly_budget'] as String?,
         trackBalances: j['track_balances'] as bool? ?? false,
         kind: j['kind'] as String? ?? 'family',
+        newCount: j['new_count'] as int? ?? 0,
       );
 }
 
@@ -263,6 +268,7 @@ class Item {
     this.preferredPlace,
     this.createdBy,
     this.assignee,
+    this.isNew = false,
   });
 
   final int id;
@@ -285,6 +291,9 @@ class Item {
   final int carryOverCount;
   final bool canEdit;
   final DateTime createdAt;
+
+  /// Someone else added it after I last looked at the shared list («новая для вас»).
+  final bool isNew;
 
   bool get isService => itemType == 'service';
   bool get isPersonal => source == 'personal';
@@ -322,6 +331,7 @@ class Item {
         carryOverCount: j['carry_over_count'] as int,
         canEdit: j['can_edit'] as bool,
         createdAt: parseDate(j['created_at'])!,
+        isNew: j['is_new'] as bool? ?? false,
       );
 }
 

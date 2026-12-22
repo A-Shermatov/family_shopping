@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/models.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+
+/// The dot on items that are «новые для вас» (same in light and dark themes).
+const newItemDot = Color(0xFF2F7BEA);
 
 /// One item card as in the mockup: optional check, category tile, title, badges, price.
 ///
@@ -21,7 +25,15 @@ class ItemTile extends StatelessWidget {
     this.subtitle,
     this.dimmed = false,
     this.currency = 'TJS',
+    this.isNew = false,
+    this.showTime = false,
   });
+
+  /// Blue dot: someone else added it since I last looked at the list.
+  final bool isNew;
+
+  /// Add the time it was added to the line under the title («Мама · 10:15»).
+  final bool showTime;
 
   final Item item;
   final bool? selected;
@@ -42,6 +54,7 @@ class ItemTile extends StatelessWidget {
           if (item.amountText.isNotEmpty) item.amountText,
           if (item.isService) 'услуга',
           if (item.createdBy != null && !item.isPersonal) item.createdBy!.displayName,
+          if (showTime) DateFormat.Hm('ru').format(item.createdAt),
         ].join(' · ');
     final isSelected = selected ?? false;
 
@@ -88,11 +101,29 @@ class ItemTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: dimmed ? c.muted : c.text),
+                    Row(
+                      children: [
+                        if (isNew && !dimmed) ...[
+                          Semantics(
+                            label: 'Новая',
+                            child: Container(
+                              key: ValueKey('item-new-${item.id}'),
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(color: newItemDot, shape: BoxShape.circle),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: dimmed ? c.muted : c.text),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 3),
                     Row(

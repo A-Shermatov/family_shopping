@@ -67,6 +67,14 @@ async def list_items(
     return Page[ItemOut](items=items, next_cursor=next_cursor)
 
 
+@router.post("/seen", response_model=OkResponse)
+async def mark_seen(m: Member) -> OkResponse:
+    """The shared list was on screen: items added so far stop being «новые», and the
+    «добавил(а)» notifications of this circle disappear from all of this person's phones."""
+    await service.mark_seen(m)
+    return OkResponse()
+
+
 @router.post("/items", response_model=ItemOut, status_code=status.HTTP_201_CREATED)
 async def create_item(body: ItemCreateIn, m: Member) -> ItemOut:
     return await service.create_item(m, body.model_dump())
