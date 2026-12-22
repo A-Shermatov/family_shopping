@@ -13,6 +13,7 @@ import 'core/theme/app_theme.dart';
 import 'core/ui_remote/ui_bundle.dart';
 import 'features/circles/circles_data.dart';
 import 'features/items/items_data.dart';
+import 'features/lock/lock_gate.dart';
 import 'core/ui_remote/ui_content.dart';
 
 Future<void> main() async {
@@ -93,7 +94,7 @@ class _FamilyAppState extends ConsumerState<FamilyApp> with WidgetsBindingObserv
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: router,
       // The admin panel can require a newer build: then only «Обновите приложение» is shown.
-      builder: (context, child) => UiUpdateGate(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => UiUpdateGate(child: LockGate(child: child ?? const SizedBox.shrink())),
     );
   }
 }

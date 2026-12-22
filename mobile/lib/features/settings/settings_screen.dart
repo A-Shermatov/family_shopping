@@ -11,6 +11,8 @@ import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/gender_picker.dart';
 import '../auth/auth_controller.dart';
+import '../lock/app_lock.dart';
+import '../lock/lock_settings_screen.dart';
 import 'server_sheet.dart';
 
 final _notificationSettingsProvider = FutureProvider.autoDispose<Map<String, bool>>((ref) async {
@@ -227,6 +229,13 @@ class SettingsScreen extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
               children: [
+                ListTile(
+                  leading: const Icon(Icons.lock_outline_rounded),
+                  title: const Text('Вход в приложение', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(ref.watch(appLockProvider).kind.title, style: TextStyle(color: c.muted, fontSize: 12.5)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LockSettingsScreen())),
+                ),
                 ListTile(
                   leading: const Icon(Icons.password_rounded),
                   title: const Text('Сменить пароль', style: TextStyle(fontWeight: FontWeight.w700)),

@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import 'theme_tokens.dart';
 import 'ui_bundle.dart';
 import 'ui_screen.dart';
+import '../../features/lock/app_lock.dart';
 
 /// Blocks that any screen can show: a banner, a line of text, a gap.
 /// Screen-specific blocks (balance card, feed, …) live next to their screen.
@@ -154,7 +155,9 @@ Future<void> runUiAction(BuildContext context, WidgetRef ref, UiAction action, {
     case UiOpenUrl(:final uri):
       // Checked on the server too; a link outside the allowed domains is never opened.
       if (!ref.read(uiBundleProvider).allowsLink(uri)) return;
-      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) showMessage('Не удалось открыть ссылку');
+      if (!await AppLockGuard.run(() => launchUrl(uri, mode: LaunchMode.externalApplication))) {
+        showMessage('Не удалось открыть ссылку');
+      }
   }
 }
 

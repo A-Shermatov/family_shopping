@@ -14,6 +14,7 @@ import '../circles/circles_data.dart';
 import '../items/item_details_sheet.dart';
 import '../items/items_data.dart';
 import 'expenses_data.dart';
+import '../lock/app_lock.dart';
 
 class _Extra {
   final title = TextEditingController();
@@ -171,7 +172,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   }
 
   Future<void> _pickReceipt() async {
-    final file = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 2000, imageQuality: 80);
+    final file = await AppLockGuard.run(
+      () => ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 2000, imageQuality: 80),
+    );
     if (file != null) setState(() => _receipt = file);
   }
 

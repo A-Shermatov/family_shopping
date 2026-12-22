@@ -15,6 +15,7 @@ import '../family/circle_settings_sheet.dart';
 import '../family/recurring_screen.dart';
 import '../items/items_data.dart';
 import 'circles_data.dart';
+import '../lock/app_lock.dart';
 
 /// «Круг»: invite, members with personal aliases, roles, report access, blocking.
 class CircleScreen extends ConsumerStatefulWidget {
@@ -251,7 +252,9 @@ class _CircleScreenState extends ConsumerState<CircleScreen> {
                           IconButton.filled(
                             tooltip: 'Отправить ссылку',
                             style: IconButton.styleFrom(backgroundColor: c.heroFg, foregroundColor: c.hero, fixedSize: const Size(52, 52)),
-                            onPressed: () => Share.share('Присоединяйтесь к кругу «${circle.name}» в приложении «Харид»: ${invite.link}\nКод: ${invite.code}'),
+                            onPressed: () => AppLockGuard.run(
+                              () => Share.share('Присоединяйтесь к кругу «${circle.name}» в приложении «Харид»: ${invite.link}\nКод: ${invite.code}'),
+                            ),
                             icon: const Icon(Icons.ios_share_rounded),
                           ),
                         ],

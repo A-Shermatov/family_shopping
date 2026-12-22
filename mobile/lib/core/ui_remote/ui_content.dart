@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import 'ui_blocks.dart';
 import 'ui_bundle.dart';
 import 'ui_screen.dart';
+import '../../features/lock/app_lock.dart';
 
 /// What the admin panel says beyond the look: a notice about works, «please update»
 /// and a one-time announcement (admin panel → «Дизайн» → «Тексты и прочее»).
@@ -75,7 +76,9 @@ class UiNoticeBar extends ConsumerWidget {
 }
 
 Future<void> _openUpdate(UiAppUpdate update) async {
-  if (!await launchUrl(update.url, mode: LaunchMode.externalApplication)) showMessage('Не удалось открыть ссылку');
+  if (!await AppLockGuard.run(() => launchUrl(update.url, mode: LaunchMode.externalApplication))) {
+    showMessage('Не удалось открыть ссылку');
+  }
 }
 
 /// In front of the whole app when this build is older than the admin panel's minimum.

@@ -8,13 +8,14 @@ import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/ui_remote/ui_blocks.dart';
+import '../../core/ui_remote/ui_bundle.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
-import '../../core/ui_remote/ui_bundle.dart';
 import '../circles/circles_data.dart';
 import '../family/circle_settings_sheet.dart';
 import '../family/family_data.dart';
 import '../items/items_data.dart';
+import '../lock/app_lock.dart';
 import '../personal/my_report_screen.dart';
 import 'expenses_data.dart';
 
@@ -46,9 +47,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   Future<void> _export(Circle circle) async {
     try {
       final csv = await ref.read(expensesRepositoryProvider).exportCsv(circle.id, _range.from, _range.to);
-      await Share.shareXFiles(
-        [XFile.fromData(utf8.encode(csv), mimeType: 'text/csv', name: 'расходы_${circle.name}.csv')],
-        subject: 'Расходы: ${circle.name}',
+      await AppLockGuard.run(
+        () => Share.shareXFiles(
+          [XFile.fromData(utf8.encode(csv), mimeType: 'text/csv', name: 'расходы_${circle.name}.csv')],
+          subject: 'Расходы: ${circle.name}',
+        ),
       );
     } catch (e) {
       showError(e);

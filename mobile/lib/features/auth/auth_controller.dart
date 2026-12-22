@@ -7,6 +7,7 @@ import '../../core/offline.dart';
 import '../../core/providers.dart';
 import '../../core/push/push_service.dart';
 import '../../core/storage/token_storage.dart';
+import '../lock/app_lock.dart';
 
 /// The signed-in user, or null. Everything else in the app depends on this.
 class AuthController extends AsyncNotifier<Me?> {
@@ -109,6 +110,7 @@ class AuthController extends AsyncNotifier<Me?> {
     }
     await _tokens.clear();
     await ref.read(offlineStoreProvider).clear();
+    await ref.read(appLockProvider.notifier).clear();
     state = const AsyncData(null);
   }
 
@@ -117,6 +119,7 @@ class AuthController extends AsyncNotifier<Me?> {
     await _api.post<Map<String, dynamic>>('/auth/logout-all');
     await _tokens.clear();
     await ref.read(offlineStoreProvider).clear();
+    await ref.read(appLockProvider.notifier).clear();
     state = const AsyncData(null);
   }
 
@@ -125,6 +128,7 @@ class AuthController extends AsyncNotifier<Me?> {
     if (state.valueOrNull == null) return;
     await _tokens.clear();
     await ref.read(offlineStoreProvider).clear();
+    await ref.read(appLockProvider.notifier).clear();
     state = const AsyncData(null);
     showMessage('Сессия завершена, войдите снова');
   }
@@ -136,6 +140,7 @@ class AuthController extends AsyncNotifier<Me?> {
   Future<void> forgetLocalSession() async {
     await _tokens.clear();
     await ref.read(offlineStoreProvider).clear();
+    await ref.read(appLockProvider.notifier).clear();
     state = const AsyncData(null);
   }
 }
