@@ -42,6 +42,28 @@ XML
   echo "Android: имя «$APP_NAME», иконка и иконка пушей готовы."
 fi
 
+# flutter_local_notifications (убирает уведомления из шторки, когда список уже посмотрели)
+# требует core library desugaring в сборке Android.
+gradle_kts=android/app/build.gradle.kts
+gradle_groovy=android/app/build.gradle
+if [ -f "$gradle_kts" ] && ! grep -q "isCoreLibraryDesugaringEnabled" "$gradle_kts"; then
+  perl -0pi -e 's#(compileOptions\s*\{)#$1\n        isCoreLibraryDesugaringEnabled = true#' "$gradle_kts"
+  if grep -q "^dependencies\s*{" "$gradle_kts"; then
+    perl -0pi -e 's#(\ndependencies\s*\{)#$1\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")#' "$gradle_kts"
+  else
+    printf '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> "$gradle_kts"
+  fi
+  echo "Android: desugaring для уведомлений включён ($gradle_kts)."
+elif [ -f "$gradle_groovy" ] && ! grep -q "coreLibraryDesugaringEnabled" "$gradle_groovy"; then
+  perl -0pi -e 's#(compileOptions\s*\{)#$1\n        coreLibraryDesugaringEnabled true#' "$gradle_groovy"
+  if grep -q "^dependencies\s*{" "$gradle_groovy"; then
+    perl -0pi -e "s#(\\ndependencies\\s*\\{)#\$1\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'#" "$gradle_groovy"
+  else
+    printf "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n" >> "$gradle_groovy"
+  fi
+  echo "Android: desugaring для уведомлений включён ($gradle_groovy)."
+fi
+
 plist=ios/Runner/Info.plist
 if [ -f "$plist" ]; then
   # Подпись под иконкой на iPhone.

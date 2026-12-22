@@ -43,6 +43,10 @@ class ItemsRepository {
     );
   }
 
+  /// The shared list was on screen: its items stop being «новые» and the circle's
+  /// «добавил(а)» notifications disappear from all of my phones.
+  Future<void> markSeen(int circleId) => _api.post<Json>('/circles/$circleId/seen');
+
   Future<void> release(int circleId, List<int> ids) =>
       _api.post<List<dynamic>>('/circles/$circleId/items/release', {'item_ids': ids});
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../providers.dart';
+import 'shade.dart';
 
 /// What to open when the user taps a notification.
 class PushTarget {
@@ -57,6 +59,8 @@ class PushService {
     final messaging = FirebaseMessaging.instance;
 
     FirebaseMessaging.onMessage.listen((message) {
+      // The list was looked at on another phone: take its notifications away here too.
+      if (_dismiss(message)) return;
       foreground.add(null);
       // New items while the app is open: the list itself updates, a banner would only repeat it.
       if (message.data['type'] == 'items_added') return;
@@ -112,9 +116,22 @@ class PushService {
   }
 }
 
+/// A silent «dismiss» push: the shared list of that circle was seen on one of my phones.
+bool _dismiss(RemoteMessage message) {
+  if (message.data['type'] != 'dismiss') return false;
+  final circleId = int.tryParse(message.data['circle_id']?.toString() ?? '');
+  if (circleId != null) unawaited(clearCircleNotifications(circleId));
+  return true;
+}
+
 @pragma('vm:entry-point')
 Future<void> _backgroundHandler(RemoteMessage message) async {
-  // Notification messages are shown by the system; nothing to do here.
+  // Notification messages are shown by the system. Silent «dismiss» ones arrive here
+  // while the app is closed; this isolate needs the plugins registered first.
+  if (message.data['type'] != 'dismiss') return;
+  DartPluginRegistrant.ensureInitialized();
+  final circleId = int.tryParse(message.data['circle_id']?.toString() ?? '');
+  if (circleId != null) await clearCircleNotifications(circleId);
 }
 
 final firebaseReadyProvider = Provider<bool>((ref) => false);

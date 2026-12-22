@@ -47,8 +47,13 @@ async def list_user_circles(conn: aiomysql.Connection, user_id: int) -> list[dic
         conn,
         "SELECT c.id, c.name, c.kind, c.currency, c.monthly_budget, c.track_balances, c.created_at, "
         "cm.role, cm.can_view_reports, cm.blocked_until, "
-        "(SELECT COUNT(*) FROM circle_members x WHERE x.circle_id = c.id) AS members_count "
+        "(SELECT COUNT(*) FROM circle_members x WHERE x.circle_id = c.id) AS members_count, "
+        # «новые для вас»: still to buy, added by someone else after I last looked at the list.
+        "(SELECT COUNT(*) FROM items i WHERE i.circle_id = c.id AND i.status = 'open' "
+        " AND i.source <> 'personal' AND i.created_by <> cm.user_id "
+        " AND i.created_at > COALESCE(s.seen_at, cm.joined_at)) AS new_count "
         "FROM circle_members cm JOIN circles c ON c.id = cm.circle_id "
+        "LEFT JOIN circle_seen s ON s.user_id = cm.user_id AND s.circle_id = cm.circle_id "
         "WHERE cm.user_id = %s AND c.is_archived = FALSE ORDER BY c.kind = 'personal' DESC, cm.joined_at",
         (user_id,),
     )

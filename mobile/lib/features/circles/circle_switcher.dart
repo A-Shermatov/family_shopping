@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/models.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
+import '../items/item_tile.dart' show newItemDot;
 import '../personal/personal_data.dart';
 import 'circles_data.dart';
 
@@ -37,7 +39,24 @@ Future<void> showCircleSwitcher(BuildContext context) {
                         : Avatar(letter: circle.name.isEmpty ? '?' : String.fromCharCode(circle.name.runes.first), seed: circle.id),
                     title: Text(circle.isPersonal ? 'Моё' : circle.name, style: const TextStyle(fontWeight: FontWeight.w800)),
                     subtitle: Text(circle.isPersonal ? 'Личные расходы · только вы' : '${circle.membersCount} уч. · ${_role(circle.role)}'),
-                    trailing: circle.id == current?.id ? Icon(Icons.check_rounded, color: c.accInk) : null,
+                    trailing: circle.newCount == 0 && circle.id != current?.id
+                        ? null
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (circle.newCount > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(color: newItemDot, borderRadius: BorderRadius.circular(99)),
+                                  child: Text(
+                                    '${circle.newCount} ${plural(circle.newCount, 'новая', 'новые', 'новых')}',
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
+                                  ),
+                                ),
+                              if (circle.newCount > 0 && circle.id == current?.id) const SizedBox(width: 8),
+                              if (circle.id == current?.id) Icon(Icons.check_rounded, color: c.accInk),
+                            ],
+                          ),
                     onTap: () {
                       ref.read(currentCircleIdProvider.notifier).select(circle.id);
                       Navigator.pop(ctx);

@@ -19,6 +19,8 @@ dependencies:
   shared_preferences: ^2.3.3
   firebase_core: ^3.8.1
   firebase_messaging: ^15.1.6
+  # Removes «добавил(а)» pushes from the shade once the list was seen (needs desugaring, see tool/apply_branding.sh).
+  flutter_local_notifications: ^19.5.0
   intl: any  # version is pinned by flutter_localizations
   google_fonts: ^6.2.1
   share_plus: ^10.1.3

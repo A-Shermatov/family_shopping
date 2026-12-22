@@ -93,6 +93,9 @@ class ItemOut(ApiModel):
     purchased_at: UtcDateTime | None
     created_at: UtcDateTime
     can_edit: bool
+    is_new: bool = Field(
+        default=False, description="Добавил кто-то другой после того, как вы последний раз открывали общий список"
+    )
 
 
 class ItemIdsIn(ApiModel):

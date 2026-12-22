@@ -33,6 +33,9 @@ class CircleOut(ApiModel):
     monthly_budget: Money | None
     track_balances: bool
     created_at: UtcDateTime
+    new_count: int = Field(
+        default=0, description="Позиции в «Нужно купить», которые добавили другие после вашего последнего просмотра"
+    )
 
 
 class MemberOut(ApiModel):

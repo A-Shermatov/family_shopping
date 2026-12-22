@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/models.dart';
 import '../../core/offline.dart';
 import '../../core/providers.dart';
+import '../../core/push/shade.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/ui_remote/ui_blocks.dart';
 import '../../core/utils/format.dart';
@@ -15,6 +18,7 @@ import '../circles/circle_switcher.dart';
 import '../circles/circles_data.dart';
 import '../personal/quick_expense_sheet.dart';
 import 'add_item_sheet.dart';
+import 'day_groups.dart';
 import 'item_details_sheet.dart';
 import 'item_tile.dart';
 import 'items_data.dart';
@@ -29,9 +33,86 @@ class SharedListScreen extends ConsumerStatefulWidget {
   ConsumerState<SharedListScreen> createState() => _SharedListScreenState();
 }
 
-class _SharedListScreenState extends ConsumerState<SharedListScreen> {
+class _SharedListScreenState extends ConsumerState<SharedListScreen> with WidgetsBindingObserver {
   final Set<int> _selected = {};
   _Filter _filter = _Filter.all;
+
+  // «Новые для вас». The server says which items are new; once the list has been on
+  // screen for [_seenAfter], it is marked as seen (the counters drop to 0 and the
+  // circle's notifications leave the shade on all my phones). The blue dots stay
+  // until I leave the list, so I can still see what was new.
+  static const _seenAfter = Duration(seconds: 2);
+  final Set<int> _fresh = {};
+  final Set<int> _marked = {};
+  int? _visitCircle;
+  bool _visitMarked = false;
+  bool _visible = false;
+  bool _resumed = true;
+  Timer? _seenTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _resumed = WidgetsBinding.instance.lifecycleState == null || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _seenTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed != _resumed) setState(() => _resumed = resumed);
+  }
+
+  void _endVisit() {
+    _seenTimer?.cancel();
+    _fresh.clear();
+    _marked.clear();
+    _visitMarked = false;
+  }
+
+  /// Called from build: keeps track of what is new in this visit and marks the list as
+  /// seen after it has been on screen (this tab, no other screen on top, app in front).
+  void _trackNew(Circle circle, List<Item> items, {required bool loaded}) {
+    final visible = _resumed && TickerMode.of(context) && (ModalRoute.of(context)?.isCurrent ?? true);
+    if (_visitCircle != circle.id) {
+      _endVisit();
+      _visitCircle = circle.id;
+    }
+    if (!visible) {
+      if (_visible) _endVisit();
+      _visible = false;
+      return;
+    }
+    _visible = true;
+    final newIds = [for (final i in items) if (i.isNew) i.id];
+    _fresh.addAll(newIds);
+    final unmarked = newIds.any((id) => !_marked.contains(id));
+    if (!loaded || (_visitMarked && !unmarked) || (_seenTimer?.isActive ?? false)) return;
+    _seenTimer = Timer(_seenAfter, () => _markSeen(circle.id, newIds));
+  }
+
+  Future<void> _markSeen(int circleId, List<int> ids) async {
+    if (!mounted || !_visible || _visitCircle != circleId) return;
+    _visitMarked = true;
+    _marked.addAll(ids);
+    unawaited(clearCircleNotifications(circleId)); // this phone at once; the others get a silent push
+    try {
+      await ref.read(itemsRepositoryProvider).markSeen(circleId);
+    } catch (_) {
+      return; // offline: tried again on the next visit
+    }
+    if (!mounted || ids.isEmpty) return;
+    // Reload so the counters (tab, circle switcher) drop to 0; the dots stay for this visit.
+    ref.invalidate(sharedItemsProvider(circleId));
+    ref.invalidate(circlesProvider);
+  }
 
   /// Group the list by «где купить» so each shop is one stop.
   bool _byPlace = false;
@@ -170,6 +251,8 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
         child: ItemTile(
           item: item,
           currency: circle.currency,
+          isNew: _fresh.contains(item.id),
+          showTime: true,
           selected: _selected.contains(item.id),
           onSelect: () => setState(() => _selected.contains(item.id) ? _selected.remove(item.id) : _selected.add(item.id)),
           onTap: () => showItemDetails(context, circle, item),
@@ -206,6 +289,9 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
     final items = itemsAsync.valueOrNull ?? const <Item>[];
     final open = items.where((i) => i.status == 'open').toList()
       ..sort((a, b) => (b.isUrgent ? 1 : 0).compareTo(a.isUrgent ? 1 : 0));
+    _trackNew(circle, open, loaded: itemsAsync.hasValue && !itemsAsync.isLoading);
+    final todayAdded = addedToday(items.where((i) => !i.isPersonal));
+    final freshCount = open.where((i) => _fresh.contains(i.id)).length;
     final taken = items.where((i) => i.status == 'assigned' && !i.isPersonal).toList();
     final shown = open.where(_matches).toList();
     final sum = open.fold<double>(0, (s, i) => s + (parseMoney(i.price) ?? 0));
@@ -277,7 +363,15 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
               ),
               const SizedBox(height: 14),
               const UiSlot('shared_list_top', bottom: 14), // banners from the admin panel, if any
-              _Hero(count: open.length, sum: sum, urgent: urgent, currency: circle.currency, taken: taken),
+              _Hero(
+                count: open.length,
+                sum: sum,
+                urgent: urgent,
+                currency: circle.currency,
+                taken: taken,
+                addedToday: todayAdded,
+                fresh: freshCount,
+              ),
               const SizedBox(height: 14),
               SizedBox(
                 height: 40,
@@ -354,7 +448,15 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
                     for (final item in group.$2) _openTile(circle, item),
                   ]
                 else
-                  for (final item in shown) _openTile(circle, item),
+                  // By the day they were added: a heading only for days with additions.
+                  for (final group in groupByDay(shown)) ...[
+                    _DayHeader(
+                      title: dayTitle(group.day),
+                      count: group.items.length,
+                      fresh: group.items.where((i) => _fresh.contains(i.id)).length,
+                    ),
+                    for (final item in group.items) _openTile(circle, item),
+                  ],
                 if (taken.isNotEmpty) ...[
                   const SectionLabel('Уже взяли'),
                   for (final item in taken)
@@ -389,13 +491,25 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> {
 }
 
 class _Hero extends ConsumerWidget {
-  const _Hero({required this.count, required this.sum, required this.urgent, required this.currency, required this.taken});
+  const _Hero({
+    required this.count,
+    required this.sum,
+    required this.urgent,
+    required this.currency,
+    required this.taken,
+    required this.addedToday,
+    required this.fresh,
+  });
 
   final int count;
   final double sum;
   final int urgent;
   final String currency;
   final List<Item> taken;
+
+  /// Added to the list today (by anyone) and «новых для вас» in this visit.
+  final int addedToday;
+  final int fresh;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -420,6 +534,32 @@ class _Hero extends ConsumerWidget {
                 Text(uiText(ref, 'shared_list.title', 'Общий список'), style: TextStyle(color: c.heroMuted, fontWeight: FontWeight.w700, fontSize: 13)),
                 const SizedBox(height: 2),
                 Text(title, style: TextStyle(color: c.heroFg, fontWeight: FontWeight.w800, fontSize: 25, letterSpacing: -.4)),
+                if (addedToday > 0 || fresh > 0) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (addedToday > 0)
+                        Text('Сегодня добавили $addedToday', style: TextStyle(color: c.heroFg, fontWeight: FontWeight.w700, fontSize: 13.5)),
+                      if (fresh > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(color: c.heroChip, borderRadius: BorderRadius.circular(99)),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(width: 8, height: 8, decoration: const BoxDecoration(color: newItemDot, shape: BoxShape.circle)),
+                              const SizedBox(width: 6),
+                              Text('$fresh ${plural(fresh, 'новая', 'новые', 'новых')} для вас',
+                                  style: TextStyle(color: c.heroFg, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -441,6 +581,32 @@ class _Hero extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «Сегодня  4 · 3 новых».
+class _DayHeader extends StatelessWidget {
+  const _DayHeader({required this.title, required this.count, required this.fresh});
+
+  final String title;
+  final int count;
+  final int fresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
+      child: Row(
+        children: [
+          Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800))),
+          Text(
+            fresh > 0 ? '$count · $fresh ${plural(fresh, 'новая', 'новые', 'новых')}' : '$count',
+            style: TextStyle(color: fresh > 0 ? newItemDot : c.muted, fontWeight: FontWeight.w700),
           ),
         ],
       ),

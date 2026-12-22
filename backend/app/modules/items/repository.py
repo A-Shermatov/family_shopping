@@ -3,7 +3,7 @@ from typing import Any
 
 import aiomysql
 
-from app.core.db import execute, execute_many, fetch_all, fetch_one, insert, placeholders
+from app.core.db import execute, execute_many, fetch_all, fetch_one, fetch_value, insert, placeholders
 
 # --- categories --------------------------------------------------------------
 
@@ -406,4 +406,27 @@ async def lease_due_recurring(conn: aiomysql.Connection, today: Any, limit: int)
         "WHERE r.is_active = TRUE AND r.next_run_on <= %s AND c.is_archived = FALSE "
         "ORDER BY r.next_run_on LIMIT %s FOR UPDATE OF r SKIP LOCKED",
         (today, limit),
+    )
+
+
+# --- «новые для вас» -----------------------------------------------------------
+
+
+async def seen_at(conn: aiomysql.Connection, user_id: int, circle_id: int, for_update: bool = False) -> Any:
+    """When the person last looked at the shared list (or joined the circle, if never)."""
+    return await fetch_value(
+        conn,
+        "SELECT COALESCE(s.seen_at, cm.joined_at) FROM circle_members cm "
+        "LEFT JOIN circle_seen s ON s.user_id = cm.user_id AND s.circle_id = cm.circle_id "
+        "WHERE cm.user_id = %s AND cm.circle_id = %s" + (" FOR UPDATE" if for_update else ""),
+        (user_id, circle_id),
+    )
+
+
+async def mark_seen(conn: aiomysql.Connection, user_id: int, circle_id: int, at: Any) -> None:
+    await execute(
+        conn,
+        "INSERT INTO circle_seen (user_id, circle_id, seen_at) VALUES (%s, %s, %s) "
+        "ON DUPLICATE KEY UPDATE seen_at = GREATEST(seen_at, VALUES(seen_at))",
+        (user_id, circle_id, at),
     )

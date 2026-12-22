@@ -44,6 +44,10 @@ class HomeShell extends ConsumerWidget {
     final c = context.colors;
     final circle = ref.watch(currentCircleProvider).valueOrNull;
     final myCount = circle == null || circle.isPersonal ? 0 : (ref.watch(myItemsProvider(circle.id)).valueOrNull?.length ?? 0);
+    // «Новые для вас» in the shared list; drops to 0 once the list has been on screen.
+    final newCount = circle == null || circle.isPersonal
+        ? 0
+        : (ref.watch(sharedItemsProvider(circle.id)).valueOrNull?.where((i) => i.isNew && i.status == 'open').length ?? 0);
     final online = ref.watch(onlineProvider);
     final pending = ref.watch(pendingItemsProvider).fold<int>(0, (n, p) => n + p.items.length);
     final personal = circle?.isPersonal ?? false;
@@ -107,7 +111,11 @@ class HomeShell extends ConsumerWidget {
                     icon: icon,
                     label: label,
                     selected: shell.currentIndex == branch,
-                    badge: branch == 1 && myCount > 0 ? '$myCount' : null,
+                    badge: branch == 1 && myCount > 0
+                        ? '$myCount'
+                        : branch == 0 && newCount > 0
+                            ? '$newCount'
+                            : null,
                     onTap: () => shell.goBranch(branch, initialLocation: branch == shell.currentIndex),
                   ),
                 ),

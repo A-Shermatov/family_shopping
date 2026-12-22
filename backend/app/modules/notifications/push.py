@@ -25,12 +25,20 @@ class PushSender(Protocol):
         self, token: str, title: str, body: str, data: dict[str, str], tag: str | None = None
     ) -> PushResult: ...
 
+    async def send_data(self, token: str, data: dict[str, str]) -> PushResult:
+        """A silent push: nothing is shown, the app handles ``data`` (even in the background)."""
+        ...
+
     async def close(self) -> None: ...
 
 
 class LogPushSender:
     async def send(self, token: str, title: str, body: str, data: dict[str, str], tag: str | None = None) -> PushResult:
         log.info("PUSH -> %s…: %s | %s | %s%s", token[:12], title, body, data, f" (tag {tag})" if tag else "")
+        return PushResult("ok")
+
+    async def send_data(self, token: str, data: dict[str, str]) -> PushResult:
+        log.info("PUSH (silent) -> %s…: %s", token[:12], data)
         return PushResult("ok")
 
     async def close(self) -> None:
@@ -73,6 +81,23 @@ class FcmPushSender:
                 },
             }
         }
+        return await self._post(message)
+
+    async def send_data(self, token: str, data: dict[str, str]) -> PushResult:
+        message = {
+            "message": {
+                "token": token,
+                "data": data,
+                "android": {"priority": "high"},
+                "apns": {
+                    "headers": {"apns-push-type": "background", "apns-priority": "5"},
+                    "payload": {"aps": {"content-available": 1}},
+                },
+            }
+        }
+        return await self._post(message)
+
+    async def _post(self, message: dict) -> PushResult:
         try:
             response = await self._client.post(
                 self._url, json=message, headers={"Authorization": f"Bearer {await self._access_token()}"}

@@ -84,17 +84,24 @@ async def _notify_each(
     body_template: str,
     data: dict[str, Any],
     verb: str = "",
+    tag: str | None = None,
 ) -> None:
     """Queue a message whose text names the actor as each recipient sees them (their alias).
 
     ``{verb}`` in the template becomes ``verb`` agreeing with the actor's gender («взял» / «взяла» / «взял(а)»).
+    ``tag`` marks the notification in the shade so it can be replaced or taken away later.
     """
     recipients = await users_service.recipients_with_flag(conn, sorted(set(user_ids) - {actor_id}), flag)
     rows = []
     for uid in recipients:
         name, gender = await users_service.name_and_gender(conn, uid, actor_id)
         rows.append((uid, kind, title, body_template.format(name=name, verb=past(verb, gender)), data))
-    await repo.enqueue(conn, rows)
+    if tag is None:
+        await repo.enqueue(conn, rows)
+        return
+    now = utcnow()
+    for uid, kind_, title_, body, data_ in rows:
+        await repo.enqueue_collapsible(conn, uid, kind_, title_, body, data_ or {}, tag, now)
 
 
 def _titles(items: list[dict[str, Any]], limit: int = 4) -> str:
@@ -204,7 +211,28 @@ async def _on_items_created(
         title=f"Срочно · {circle['name']}",
         body_template="{name}: " + _titles(items),
         data={"type": "item_urgent", "circle_id": circle_id, "item_id": items[0]["id"]},
+        tag=f"item_urgent:{circle_id}:{items[0]['id']}",
     )
+
+
+# Tags (Android) / collapse ids (iOS) of the pushes that opening the shared list takes away.
+SEEN_CLEARS = ("items_added:{circle_id}:%", "item_urgent:{circle_id}:%")
+
+
+@events.subscribe(events.LIST_SEEN)
+async def _on_list_seen(
+    conn: aiomysql.Connection, *, circle_id: int, user_id: int, since: datetime | None, until: datetime
+) -> None:
+    """The person looked at the shared list: their «добавил(а)» pushes of this circle are no longer news.
+
+    Queued ones (e.g. waiting for the morning) are dropped; for ones already shown, every
+    phone of the person gets a silent push that removes them from the notification shade.
+    """
+    patterns = [p.format(circle_id=circle_id) for p in SEEN_CLEARS]
+    await repo.skip_pending(conn, user_id, patterns[0], "seen in the app")
+    if since is not None and not await repo.sent_since(conn, user_id, patterns, since):
+        return
+    await repo.enqueue(conn, [(user_id, "dismiss", "", "", {"type": "dismiss", "circle_id": circle_id})])
 
 
 @events.subscribe(events.ITEMS_CLAIMED)
@@ -351,7 +379,11 @@ async def deliver_batch(sender: PushSender) -> int:
         retry_error: str | None = None
         invalid: list[str] = []
         for token in user_tokens:
-            result = await sender.send(token, row["title"], row["body"], payload, tag=row.get("collapse_key"))
+            if row["kind"] == "dismiss":
+                # Silent: the app removes this circle's notifications from the shade by their tags.
+                result = await sender.send_data(token, payload)
+            else:
+                result = await sender.send(token, row["title"], row["body"], payload, tag=row.get("collapse_key"))
             if result.outcome == "ok":
                 delivered = True
             elif result.outcome == "invalid_token":
