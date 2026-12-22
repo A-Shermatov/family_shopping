@@ -37,6 +37,9 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
   final Set<int> _selected = {};
   _Filter _filter = _Filter.all;
 
+  /// Days folded by a tap on their heading (kept while the app is open).
+  static final Set<DateTime> _collapsed = {};
+
   // «Новые для вас». The server says which items are new; once the list has been on
   // screen for [_seenAfter], it is marked as seen (the counters drop to 0 and the
   // circle's notifications leave the shade on all my phones). The blue dots stay
@@ -454,8 +457,13 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
                       title: dayTitle(group.day),
                       count: group.items.length,
                       fresh: group.items.where((i) => _fresh.contains(i.id)).length,
+                      collapsed: _collapsed.contains(group.day),
+                      onTap: () => setState(
+                        () => _collapsed.contains(group.day) ? _collapsed.remove(group.day) : _collapsed.add(group.day),
+                      ),
                     ),
-                    for (final item in group.items) _openTile(circle, item),
+                    if (!_collapsed.contains(group.day))
+                      for (final item in group.items) _openTile(circle, item),
                   ],
                 if (taken.isNotEmpty) ...[
                   const SectionLabel('Уже взяли'),
@@ -588,27 +596,51 @@ class _Hero extends ConsumerWidget {
   }
 }
 
-/// «Сегодня  4 · 3 новых».
+/// «Сегодня  4 · 3 новых ⌄» — a tap folds or unfolds that day.
 class _DayHeader extends StatelessWidget {
-  const _DayHeader({required this.title, required this.count, required this.fresh});
+  const _DayHeader({
+    required this.title,
+    required this.count,
+    required this.fresh,
+    required this.collapsed,
+    required this.onTap,
+  });
 
   final String title;
   final int count;
   final int fresh;
+  final bool collapsed;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
-      child: Row(
-        children: [
-          Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800))),
-          Text(
-            fresh > 0 ? '$count · $fresh ${plural(fresh, 'новая', 'новые', 'новых')}' : '$count',
-            style: TextStyle(color: fresh > 0 ? newItemDot : c.muted, fontWeight: FontWeight.w700),
+    return Semantics(
+      button: true,
+      expanded: !collapsed,
+      label: collapsed ? '$title, свернуто, $count' : '$title, $count',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 0, 10),
+          child: Row(
+            children: [
+              Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800))),
+              Text(
+                fresh > 0 ? '$count · $fresh ${plural(fresh, 'новая', 'новые', 'новых')}' : '$count',
+                style: TextStyle(color: fresh > 0 ? newItemDot : c.muted, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(width: 4),
+              AnimatedRotation(
+                turns: collapsed ? -0.25 : 0,
+                duration: const Duration(milliseconds: 180),
+                child: Icon(Icons.expand_more_rounded, size: 22, color: c.muted),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
