@@ -325,7 +325,7 @@ class _ThemeTile extends StatelessWidget {
   }
 }
 
-/// Whether changes from other phones arrive at once (WebSocket) or only by the periodic check.
+/// Whether changes from other phones arrive at once (SSE stream) or only by the periodic check.
 class _LiveStatusTile extends ConsumerWidget {
   const _LiveStatusTile();
 

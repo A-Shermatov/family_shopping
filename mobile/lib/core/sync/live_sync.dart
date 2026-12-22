@@ -24,7 +24,7 @@ class LiveStatus {
 
   final LiveState state;
 
-  /// Why the socket is not up (last error), for the settings screen.
+  /// Why the stream is not up (last error), for the settings screen.
   final String? reason;
 }
 
@@ -32,35 +32,36 @@ final liveStatusProvider = StateProvider<LiveStatus>((ref) => const LiveStatus(L
 
 /// Keeps what's on screen fresh while the app is open.
 ///
-/// Holds one WebSocket to the server; the server says which circle changed and
-/// only that is reloaded — no polling while connected. If the socket can't be
-/// opened (no internet, old server), it retries with a growing pause and, in the
-/// meantime, checks a tiny version marker every 30 s. It also sends items that
-/// were added without internet once the connection is back, and applies a
-/// design published in the admin panel as soon as the server announces it.
+/// Listens to one Server-Sent Events stream (GET /events, plain HTTP); the
+/// server says which circle changed and only that is reloaded — no polling
+/// while connected. If the stream can't be opened (no internet, old server),
+/// it retries with a growing pause and, in the meantime, checks a tiny version
+/// marker every 30 s. It also sends items that were added without internet
+/// once the connection is back, and applies a design published in the admin
+/// panel as soon as the server announces it.
 class LiveSync extends ConsumerStatefulWidget {
   const LiveSync({super.key, required this.child});
 
   final Widget child;
 
   static const fallbackPoll = Duration(seconds: 30);
-  static const ping = Duration(seconds: 25);
 
-  /// The server answers {"type": "ready"} right after the token; no answer means a broken path.
-  static const readyTimeout = Duration(seconds: 10);
+  /// The server writes a keep-alive every 25 s; silence this long means a dead connection.
+  static const silence = Duration(seconds: 60);
 
   @override
   ConsumerState<LiveSync> createState() => _LiveSyncState();
 }
 
 class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver {
-  WebSocket? _socket;
-  StreamSubscription<dynamic>? _socketSub;
+  HttpClient? _http;
+  StreamSubscription<String>? _streamSub;
   StreamSubscription<void>? _push;
   Timer? _reconnect;
   Timer? _poll;
-  Timer? _readyTimer;
+  Timer? _watchdog;
   int _attempt = 0;
+  int _generation = 0;
   bool _connecting = false;
   bool _live = false;
   bool _paused = false;
@@ -83,10 +84,9 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _push?.cancel();
-    _closeSocket();
+    _closeStream();
     _reconnect?.cancel();
     _poll?.cancel();
-    _readyTimer?.cancel();
     super.dispose();
   }
 
@@ -99,70 +99,99 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
       _startPolling();
       _check(); // catch up on what happened while we were in the background
     } else if (state == AppLifecycleState.paused) {
-      // In the background: no socket, no timers — push notifications cover it.
+      // In the background: no stream, no timers — push notifications cover it.
       _paused = true;
       _reconnect?.cancel();
       _poll?.cancel();
-      _closeSocket();
+      _closeStream();
     }
   }
 
-  // --- socket ------------------------------------------------------------------
+  // --- event stream ---------------------------------------------------------------
 
-  String get _url {
-    final base = ref.read(serverUrlProvider);
-    return '${base.replaceFirst(RegExp('^http'), 'ws')}/ws';
-  }
+  Uri get _url => Uri.parse('${ref.read(serverUrlProvider)}/events');
 
   Future<void> _connect() async {
     // Marked busy before the first await: initState, «back online» and «resumed»
-    // can all call this at once, and two sockets would close each other.
-    if (_connecting || _socket != null || _paused || !mounted) return;
+    // can all call this at once, and two streams would be opened.
+    if (_connecting || _http != null || _paused || !mounted) return;
     _connecting = true;
-    WebSocket? socket;
+    final generation = ++_generation;
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
       final tokens = await ref.read(tokenStorageProvider).read();
-      if (tokens == null || !mounted || _paused) return;
-      _setStatus(LiveState.connecting);
-      final opened = socket = await WebSocket.connect(_url, headers: const {'ngrok-skip-browser-warning': '1'})
-          .timeout(const Duration(seconds: 10));
-      if (!mounted || _paused) {
-        unawaited(opened.close());
+      if (tokens == null || !mounted || _paused) {
+        http.close(force: true);
         return;
       }
-      opened.pingInterval = LiveSync.ping;
-      _socket = opened;
-      _socketSub = opened.listen(
-        _onMessage,
-        onDone: () => _onClosed(opened),
-        onError: (Object e) => _onClosed(opened, error: e),
+      _setStatus(LiveState.connecting);
+      _http = http;
+      final request = await http.getUrl(_url);
+      request.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer ${tokens.access}')
+        ..set(HttpHeaders.acceptHeader, 'text/event-stream')
+        ..set(HttpHeaders.cacheControlHeader, 'no-cache')
+        ..set('ngrok-skip-browser-warning', '1');
+      final response = await request.close().timeout(const Duration(seconds: 15));
+      if (generation != _generation || !mounted || _paused) {
+        http.close(force: true);
+        return;
+      }
+      if (response.statusCode == 401) {
+        unawaited(response.drain<void>().catchError((_) {}));
+        // Not awaited: _connect must finish (and clear _connecting) before the reconnect.
+        unawaited(_onClosed(generation, expired: true));
+        return;
+      }
+      if (response.statusCode != 200) {
+        unawaited(response.drain<void>().catchError((_) {}));
+        unawaited(_onClosed(generation, error: 'сервер ответил ${response.statusCode}'));
+        return;
+      }
+      final data = <String>[];
+      _kickWatchdog(generation);
+      _streamSub = response.transform(utf8.decoder).transform(const LineSplitter()).listen(
+        (line) {
+          _kickWatchdog(generation);
+          if (line.isEmpty) {
+            // A blank line ends one event.
+            if (data.isNotEmpty) _onMessage(data.join('\n'));
+            data.clear();
+          } else if (line.startsWith('data:')) {
+            data.add(line.substring(5).trimLeft());
+          }
+          // «: ping» keep-alives and «retry:» need nothing else.
+        },
+        onDone: () => _onClosed(generation),
+        onError: (Object e) => _onClosed(generation, error: e),
         cancelOnError: true,
       );
-      opened.add(jsonEncode({'token': tokens.access}));
-      _readyTimer?.cancel();
-      _readyTimer = Timer(LiveSync.readyTimeout, () {
-        if (_socket == opened && !_live) {
-          debugPrint('LiveSync: no «ready» from the server, reconnecting');
-          _onClosed(opened, error: 'сервер не подтвердил подключение');
-        }
-      });
     } catch (e) {
       debugPrint('LiveSync: cannot open $_url: $e');
-      unawaited(socket?.close());
-      _setStatus(LiveState.offline, _describe(e));
-      _scheduleReconnect();
+      if (generation == _generation) {
+        _closeStream();
+        _setStatus(LiveState.offline, _describe(e));
+        _scheduleReconnect();
+      }
     } finally {
       _connecting = false;
     }
   }
 
-  void _closeSocket() {
+  void _kickWatchdog(int generation) {
+    _watchdog?.cancel();
+    _watchdog = Timer(LiveSync.silence, () {
+      if (generation == _generation) _onClosed(generation, error: 'нет данных от сервера');
+    });
+  }
+
+  void _closeStream() {
     _live = false;
-    _readyTimer?.cancel();
-    _socketSub?.cancel();
-    _socketSub = null;
-    _socket?.close();
-    _socket = null;
+    _watchdog?.cancel();
+    _streamSub?.cancel();
+    _streamSub = null;
+    _http?.close(force: true);
+    _http = null;
   }
 
   void _setStatus(LiveState state, [String? reason]) {
@@ -174,15 +203,15 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
 
   static String _describe(Object e) {
     if (e is TimeoutException) return 'сервер не ответил за 10 с';
-    if (e is WebSocketException) return e.message;
     if (e is SocketException) return e.osError?.message ?? e.message;
+    if (e is HttpException) return e.message;
     return e.toString();
   }
 
-  void _onMessage(dynamic raw) {
+  void _onMessage(String raw) {
     Map<String, dynamic> msg;
     try {
-      msg = (jsonDecode(raw as String) as Map).cast<String, dynamic>();
+      msg = (jsonDecode(raw) as Map).cast<String, dynamic>();
     } catch (_) {
       return;
     }
@@ -190,9 +219,8 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
       case 'ready':
         _live = true;
         _attempt = 0;
-        _readyTimer?.cancel();
         _setStatus(LiveState.live);
-        _check(); // anything that changed before the socket was up
+        _check(); // anything that changed before the stream was up
         ref.read(uiBundleProvider.notifier).refresh(); // and a design published meanwhile
       case 'ui':
         // A design was published in the admin panel (or, for admins, a draft saved): apply it now.
@@ -209,21 +237,19 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _onClosed(WebSocket socket, {Object? error}) async {
-    // A late event from a socket that was already replaced must not close the new one.
-    if (socket != _socket) return;
-    final code = socket.closeCode;
-    _closeSocket();
+  /// The stream ended. The server ends it when the access token runs out (and
+  /// answers 401 to an expired one): refresh the token and reconnect at once.
+  Future<void> _onClosed(int generation, {Object? error, bool expired = false}) async {
+    // A late event from a stream that was already replaced must not close the new one.
+    if (generation != _generation) return;
+    final wasLive = _live;
+    _closeStream();
     if (!mounted || _paused) return;
-    debugPrint('LiveSync: socket closed (code $code${error == null ? '' : ', $error'})');
-    _setStatus(
-      LiveState.offline,
-      error != null
-          ? _describe(error)
-          : (code == 4401 ? 'вход устарел, обновляю' : 'соединение закрыто (код ${code ?? '—'})'),
-    );
-    if (code == 4401) {
-      // Access token expired: any authenticated call refreshes it, then reconnect at once.
+    debugPrint('LiveSync: stream closed${error == null ? '' : ' ($error)'}');
+    if (expired || (error == null && wasLive)) {
+      // Token expired, or the server closed a healthy stream (token lifetime, restart):
+      // any authenticated call refreshes the token, then reconnect at once.
+      _setStatus(LiveState.connecting, expired ? 'вход устарел, обновляю' : null);
       try {
         await ref.read(apiClientProvider).get<Map<String, dynamic>>('/me');
         _attempt = 0;
@@ -233,6 +259,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
         // Signed out or offline: the usual back-off below.
       }
     }
+    _setStatus(LiveState.offline, error == null ? 'соединение закрыто' : _describe(error));
     _scheduleReconnect();
   }
 
@@ -251,7 +278,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
     _poll = Timer.periodic(LiveSync.fallbackPoll, (_) {
       if (!_live) {
         _check();
-        _checkDesign(); // without the socket a new design would wait for the next app start
+        _checkDesign(); // without the stream a new design would wait for the next app start
       }
     });
   }
@@ -323,9 +350,10 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
         _check();
       }
     });
-    // Another server chosen in settings: drop the old socket.
+    // Another server chosen in settings: drop the old stream.
     ref.listen(serverUrlProvider, (_, __) {
-      _closeSocket();
+      _generation++;
+      _closeStream();
       _attempt = 0;
       _connect();
     });

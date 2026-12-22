@@ -356,18 +356,18 @@ async def test_built_in_screen_round_trips_through_a_draft(make_user):
 
 async def test_open_apps_hear_about_a_new_design_at_once(make_user):
     from app.modules.realtime.hub import Connection, hub
-    from tests.test_realtime import FakeSocket
+    from tests.test_realtime import sent
 
     admin = await _admin(make_user)
     user = await make_user()
-    admin_conn = Connection(FakeSocket(), admin.id, set(), is_admin=True)
-    user_conn = Connection(FakeSocket(), user.id, set())
+    admin_conn = Connection(admin.id, set(), is_admin=True)
+    user_conn = Connection(user.id, set())
     hub.add(admin_conn)
     hub.add(user_conn)
     try:
 
         def ui_messages(conn):
-            return [m for m in conn.ws.sent if m.get("type") == "ui"]
+            return [m for m in sent(conn) if m.get("type") == "ui"]
 
         r = await admin.post("/platform-admin/ui/versions", json={"body": {"theme": THEME}})
         version_id = r.json()["id"]

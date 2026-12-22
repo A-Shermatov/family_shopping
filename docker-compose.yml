@@ -102,7 +102,7 @@ services:
       timeout: 5s
       retries: 6
 
-  # Public HTTPS address through ngrok (WebSocket included): make ngrok
+  # Public HTTPS address through ngrok (live updates included): make ngrok
   # Needs NGROK_AUTHTOKEN and NGROK_DOMAIN in .env (dashboard.ngrok.com).
   ngrok:
     image: ngrok/ngrok:3

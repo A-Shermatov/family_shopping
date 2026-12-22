@@ -1,8 +1,8 @@
-"""Fan-out of «this circle changed» to phones connected over WebSocket.
+"""Fan-out of «this circle changed» to phones listening to the SSE stream (GET /events).
 
 One loop per API process reads new rows of ``circle_changes`` (filled by DB
 triggers) — a single indexed query no matter how many phones are connected —
-and sends each subscribed socket a tiny message. The phone then reloads only
+and puts a tiny message in each subscribed stream's queue. The phone then reloads only
 what it shows. A write through this API wakes the loop at once (``poke``), so
 phones see it instantly; changes from elsewhere (the worker, another API
 process) are picked up within a second. The loop sleeps while nobody is connected.
@@ -13,8 +13,6 @@ import contextlib
 import logging
 from collections import defaultdict
 from datetime import timedelta
-
-from fastapi import WebSocket
 
 from app.core.db import db
 from app.core.security import utcnow
@@ -28,17 +26,36 @@ BATCH = 1000
 KEEP_CHANGES = timedelta(minutes=10)
 
 
+QUEUE_SIZE = 100
+
+
 class Connection:
-    def __init__(self, ws: WebSocket, user_id: int, circle_ids: set[int], *, is_admin: bool = False) -> None:
-        self.ws = ws
+    """One open event stream. Messages wait in a small queue that the stream drains."""
+
+    def __init__(self, user_id: int, circle_ids: set[int], *, is_admin: bool = False) -> None:
         self.user_id = user_id
         self.circle_ids = circle_ids
         self.is_admin = is_admin  # platform admin: also hears about design drafts
-        self.lock = asyncio.Lock()
+        self.queue: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=QUEUE_SIZE)
+        self.closed = False
 
     async def send(self, message: dict) -> None:
-        async with self.lock:
-            await self.ws.send_json(message)
+        if self.closed:
+            return
+        try:
+            self.queue.put_nowait(message)
+        except asyncio.QueueFull:
+            # A phone that doesn't read (stuck network): drop it; it reconnects and catches up.
+            self.close()
+
+    def close(self) -> None:
+        """Ends the stream; the client reconnects."""
+        if self.closed:
+            return
+        self.closed = True
+        while not self.queue.empty():
+            self.queue.get_nowait()
+        self.queue.put_nowait(None)
 
 
 class Hub:
@@ -158,11 +175,9 @@ class Hub:
 
     async def _safe_send(self, conn: Connection, message: dict) -> None:
         try:
-            await asyncio.wait_for(conn.send(message), timeout=5)
+            await conn.send(message)
         except Exception:
-            # A dead socket: its receive loop will notice and clean up.
-            with contextlib.suppress(Exception):
-                await conn.ws.close()
+            conn.close()
 
 
 async def my_circle_ids(user_id: int) -> set[int]:

@@ -34,7 +34,7 @@ async def get_current_user(
 
 
 async def authenticate(token: str) -> CurrentUser:
-    """Checks an access token (also used by the WebSocket, which has no Authorization header)."""
+    """Checks an access token."""
     payload = decode_access_token(token)
     try:
         user_id = int(payload["sub"])
