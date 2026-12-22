@@ -296,6 +296,9 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
     final freshCount = open.where((i) => _fresh.contains(i.id)).length;
     final taken = newestFirst(items.where((i) => i.status == 'assigned' && !i.isPersonal));
     final shown = open.where(_matches).toList();
+    // Urgent ones sit in their own block on top, whatever the date, shop or filter.
+    final urgentShown = shown.where((i) => i.isUrgent).toList();
+    final restShown = shown.where((i) => !i.isUrgent).toList();
     final sum = open.fold<double>(0, (s, i) => s + (parseMoney(i.price) ?? 0));
     final urgent = open.where((i) => i.isUrgent).length;
     _selected.removeWhere((id) => !open.any((i) => i.id == id));
@@ -434,8 +437,26 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
                       title: uiText(ref, 'shared_list.empty_title', 'Всё куплено'),
                       subtitle: uiText(ref, 'shared_list.empty_text', 'Нажмите «+», чтобы добавить заявку'),
                     )
-                else if (_byPlace)
-                  for (final group in _groupByPlace(shown)) ...[
+                else ...[
+                if (urgentShown.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
+                    child: Row(
+                      children: [
+                        Icon(Icons.priority_high_rounded, size: 18, color: c.warnInk),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text('Срочно', style: TextStyle(fontWeight: FontWeight.w800, color: c.warnInk)),
+                        ),
+                        Text('${urgentShown.length}', style: TextStyle(color: c.warnInk, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                  for (final item in urgentShown) _openTile(circle, item),
+                  if (restShown.isNotEmpty) const SizedBox(height: 6),
+                ],
+                if (_byPlace)
+                  for (final group in _groupByPlace(restShown)) ...[
                     Padding(
                       padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
                       child: Row(
@@ -451,7 +472,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
                   ]
                 else
                   // By the day they were added: a heading only for days with additions.
-                  for (final group in groupByDay(shown)) ...[
+                  for (final group in groupByDay(restShown)) ...[
                     _DayHeader(
                       title: dayTitle(group.day),
                       count: group.items.length,
@@ -464,6 +485,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
                     if (!_collapsed.contains(group.day))
                       for (final item in group.items) _openTile(circle, item),
                   ],
+                ],
                 if (taken.isNotEmpty) ...[
                   const SectionLabel('Уже взяли'),
                   for (final item in taken)
