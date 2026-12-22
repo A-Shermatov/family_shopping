@@ -48,6 +48,7 @@ class LockSettingsScreen extends ConsumerWidget {
         children: [
           Text(
             'Приложение будет спрашивать код при открытии, как банковское. '
+            'Если в телефоне есть отпечаток или Face ID, можно входить и так. '
             'Код хранится только на этом телефоне.',
             style: TextStyle(color: c.muted),
           ),
@@ -71,6 +72,31 @@ class LockSettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+          if (lock.enabled && (ref.watch(biometricKindProvider).valueOrNull ?? BiometricKind.none) != BiometricKind.none) ...[
+            const SizedBox(height: 12),
+            CardBox(
+              padding: EdgeInsets.zero,
+              child: SwitchListTile(
+                secondary: Icon(
+                  ref.watch(biometricKindProvider).valueOrNull == BiometricKind.face
+                      ? Icons.face_retouching_natural
+                      : Icons.fingerprint_rounded,
+                  color: c.accInk,
+                ),
+                title: Text(
+                  ref.watch(biometricKindProvider).valueOrNull!.title,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text('Открывать без кода; код остаётся запасным', style: TextStyle(color: c.muted, fontSize: 12.5)),
+                value: lock.biometric,
+                onChanged: (on) async {
+                  // Turning it on: check the finger / face right away.
+                  if (on && !await Biometrics.confirm('Подтвердите, чтобы включить')) return;
+                  await ref.read(appLockProvider.notifier).setBiometric(on);
+                },
+              ),
+            ),
+          ],
           if (lock.enabled) ...[
             const SectionLabel('Спрашивать после сворачивания'),
             CardBox(

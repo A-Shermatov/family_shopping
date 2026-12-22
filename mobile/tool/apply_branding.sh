@@ -64,7 +64,21 @@ elif [ -f "$gradle_groovy" ] && ! grep -q "coreLibraryDesugaringEnabled" "$gradl
   echo "Android: desugaring для уведомлений включён ($gradle_groovy)."
 fi
 
+# Отпечаток / распознавание лица (local_auth): нужен FragmentActivity и разрешение.
+main_activity=$(find android/app/src/main -name 'MainActivity.kt' -o -name 'MainActivity.java' 2>/dev/null | head -1)
+if [ -n "$main_activity" ] && ! grep -q "FlutterFragmentActivity" "$main_activity"; then
+  sed -i.bak -E 's/io\.flutter\.embedding\.android\.FlutterActivity/io.flutter.embedding.android.FlutterFragmentActivity/; s/\bFlutterActivity\b/FlutterFragmentActivity/g' "$main_activity"
+  rm -f "$main_activity.bak"
+  echo "Android: MainActivity → FlutterFragmentActivity (вход по отпечатку)."
+fi
+if [ -f "$manifest" ] && ! grep -q "android.permission.USE_BIOMETRIC" "$manifest"; then
+  perl -0pi -e 's#(<manifest\b[^>]*>)#$1\n    <uses-permission android:name="android.permission.USE_BIOMETRIC" />#' "$manifest"
+fi
+
 plist=ios/Runner/Info.plist
+if [ -f "$plist" ] && ! grep -q "NSFaceIDUsageDescription" "$plist"; then
+  perl -0pi -e 's#(<dict>)#$1\n\t<key>NSFaceIDUsageDescription</key>\n\t<string>Чтобы открывать «Харид» по Face ID вместо кода.</string>#' "$plist"
+fi
 if [ -f "$plist" ]; then
   # Подпись под иконкой на iPhone.
   perl -0pi -e "s#(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)#\${1}$APP_NAME\${2}#" "$plist"

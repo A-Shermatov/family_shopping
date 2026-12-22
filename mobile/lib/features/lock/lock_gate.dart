@@ -118,6 +118,20 @@ class _LockScreenState extends ConsumerState<LockScreen> {
       final until = ref.read(appLockProvider).blockedUntil;
       if (until != null && mounted) setState(() {});
     });
+    // Like a banking app: the fingerprint / Face ID prompt comes up by itself.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _biometric());
+  }
+
+  bool _asking = false;
+
+  Future<void> _biometric() async {
+    if (_asking || !mounted || !ref.read(appLockProvider).biometric) return;
+    _asking = true;
+    try {
+      await ref.read(appLockProvider.notifier).unlockWithBiometrics();
+    } finally {
+      _asking = false;
+    }
   }
 
   @override
@@ -193,6 +207,23 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                   error: blocked ? 'Слишком много попыток. Подождите $wait с' : _error,
                   onSubmit: _submit,
                 ),
+                if (lock.biometric) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(220, 48)),
+                    onPressed: _biometric,
+                    icon: Icon(
+                      ref.watch(biometricKindProvider).valueOrNull == BiometricKind.face
+                          ? Icons.face_retouching_natural
+                          : Icons.fingerprint_rounded,
+                    ),
+                    label: Text(switch (ref.watch(biometricKindProvider).valueOrNull) {
+                      BiometricKind.face => 'Войти по Face ID',
+                      BiometricKind.fingerprint => 'Войти по отпечатку',
+                      _ => 'Войти по отпечатку или лицу',
+                    }),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 TextButton(onPressed: _forgot, child: const Text('Забыли? Выйти из аккаунта')),
               ],

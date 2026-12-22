@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:local_auth/local_auth.dart';
 
 /// How the app is unlocked, like in a banking app.
 enum LockKind { none, pin, password, pattern }
@@ -33,8 +34,11 @@ class AppLockState {
     this.locked = false,
     this.failures = 0,
     this.blockedUntil,
+    this.biometric = false,
   });
 
+  /// Also open by fingerprint / face (when the phone has it).
+  final bool biometric;
   final bool loaded;
   final LockKind kind;
   final int delaySeconds;
@@ -52,8 +56,10 @@ class AppLockState {
     int? failures,
     DateTime? blockedUntil,
     bool clearBlock = false,
+    bool? biometric,
   }) =>
       AppLockState(
+        biometric: biometric ?? this.biometric,
         loaded: loaded ?? this.loaded,
         kind: kind ?? this.kind,
         delaySeconds: delaySeconds ?? this.delaySeconds,
@@ -92,6 +98,7 @@ class AppLockController extends Notifier<AppLockState> {
   static const _kDelay = 'app_lock_delay';
   static const _kFailures = 'app_lock_failures';
   static const _kBlocked = 'app_lock_blocked_until';
+  static const _kBiometric = 'app_lock_biometric';
 
   final _storage = const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true));
 
@@ -107,6 +114,7 @@ class AppLockController extends Notifier<AppLockState> {
       final delay = int.tryParse(await _storage.read(key: _kDelay) ?? '') ?? 0;
       final failures = int.tryParse(await _storage.read(key: _kFailures) ?? '') ?? 0;
       final blocked = DateTime.tryParse(await _storage.read(key: _kBlocked) ?? '');
+      final biometric = await _storage.read(key: _kBiometric) == '1';
       // Started from scratch: locked straight away.
       state = AppLockState(
         loaded: true,
@@ -115,6 +123,7 @@ class AppLockController extends Notifier<AppLockState> {
         locked: kind != LockKind.none,
         failures: failures,
         blockedUntil: blocked,
+        biometric: biometric,
       );
     } catch (e) {
       debugPrint('AppLock: cannot read settings: $e');
@@ -167,6 +176,19 @@ class AppLockController extends Notifier<AppLockState> {
     state = state.copyWith(kind: kind, delaySeconds: delay, locked: false, failures: 0, clearBlock: true);
   }
 
+  Future<void> setBiometric(bool on) async {
+    await _storage.write(key: _kBiometric, value: on ? '1' : '0');
+    state = state.copyWith(biometric: on);
+  }
+
+  /// Unlocked by the phone's fingerprint / face check (doesn't touch the code's failure count).
+  Future<bool> unlockWithBiometrics() async {
+    if (!state.biometric) return false;
+    final ok = await Biometrics.confirm('Откройте «Харид»');
+    if (ok) state = state.copyWith(locked: false);
+    return ok;
+  }
+
   Future<void> setDelay(int seconds) async {
     await _storage.write(key: _kDelay, value: '$seconds');
     state = state.copyWith(delaySeconds: seconds);
@@ -174,7 +196,7 @@ class AppLockController extends Notifier<AppLockState> {
 
   /// Off — after signing out, or from settings once the current secret was entered.
   Future<void> clear() async {
-    for (final k in [_kKind, _kHash, _kSalt, _kDelay, _kFailures, _kBlocked]) {
+    for (final k in [_kKind, _kHash, _kSalt, _kDelay, _kFailures, _kBlocked, _kBiometric]) {
       await _storage.delete(key: k);
     }
     state = const AppLockState(loaded: true);
@@ -201,3 +223,55 @@ class AppLockGuard {
     }
   }
 }
+
+/// What the phone offers: fingerprint, face, or nothing.
+enum BiometricKind { none, fingerprint, face, any }
+
+extension BiometricKindText on BiometricKind {
+  String get title => switch (this) {
+        BiometricKind.fingerprint => 'Отпечаток пальца',
+        BiometricKind.face => 'Face ID',
+        BiometricKind.any => 'Отпечаток или лицо',
+        BiometricKind.none => '',
+      };
+}
+
+class Biometrics {
+  Biometrics._();
+
+  static final _auth = LocalAuthentication();
+
+  /// Which biometrics are set up on this phone (none if there is no sensor or nothing enrolled).
+  static Future<BiometricKind> available() async {
+    try {
+      if (!await _auth.isDeviceSupported() || !await _auth.canCheckBiometrics) return BiometricKind.none;
+      final types = await _auth.getAvailableBiometrics();
+      if (types.isEmpty) return BiometricKind.none;
+      final face = types.contains(BiometricType.face);
+      final finger = types.contains(BiometricType.fingerprint);
+      if (face && !finger) return BiometricKind.face;
+      if (finger && !face) return BiometricKind.fingerprint;
+      return BiometricKind.any; // Android often reports only «strong» / «weak»
+    } catch (e) {
+      debugPrint('Biometrics: $e');
+      return BiometricKind.none;
+    }
+  }
+
+  /// Shows the system fingerprint / Face ID prompt. false — cancelled or not recognised.
+  static Future<bool> confirm(String reason) async {
+    try {
+      return await AppLockGuard.run(
+        () => _auth.authenticate(
+          localizedReason: reason,
+          options: const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Biometrics: $e');
+      return false;
+    }
+  }
+}
+
+final biometricKindProvider = FutureProvider<BiometricKind>((ref) => Biometrics.available());
