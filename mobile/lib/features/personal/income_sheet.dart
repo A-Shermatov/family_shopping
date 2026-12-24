@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/models.dart';
@@ -9,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import 'personal_data.dart';
+import 'record_date_chip.dart';
 
 /// «Приход» в «Моё»: сумма, откуда (зарплата, подарок, долг… — новый источник можно создать тут же), дата.
 Future<void> showIncomeSheet(BuildContext context, {required Circle circle}) {
@@ -41,19 +41,6 @@ class _IncomeFormState extends ConsumerState<_IncomeForm> {
 
   void _press(String key) {
     setState(() => _amount = applyAmountKey(_amount, key));
-  }
-
-  Future<void> _pickDate() async {
-    final now = DateTime.now();
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _receivedAt ?? now,
-      firstDate: now.subtract(const Duration(days: 365)),
-      lastDate: now,
-    );
-    if (date == null || !mounted) return;
-    final today = DateTime(now.year, now.month, now.day);
-    setState(() => _receivedAt = date == today ? null : DateTime(date.year, date.month, date.day, 12));
   }
 
   Future<void> _createSource() async {
@@ -178,11 +165,7 @@ class _IncomeFormState extends ConsumerState<_IncomeForm> {
               ),
             ),
             const SizedBox(width: 8),
-            ActionChip(
-              avatar: Icon(Icons.event_outlined, size: 18, color: c.text),
-              label: Text(_receivedAt == null ? 'Сегодня' : DateFormat('d MMM', 'ru').format(_receivedAt!)),
-              onPressed: _pickDate,
-            ),
+            RecordDateChip(value: _receivedAt, onChanged: (d) => setState(() => _receivedAt = d)),
           ],
         ),
         const SizedBox(height: 10),
