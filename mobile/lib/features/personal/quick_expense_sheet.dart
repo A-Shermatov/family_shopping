@@ -12,8 +12,9 @@ import '../expenses/expenses_data.dart';
 import '../items/items_data.dart';
 import 'category_editor.dart';
 import 'personal_data.dart';
+import 'record_date_chip.dart';
 
-/// «Новый расход»: сумма, куда (Моё / семья), категория — новую можно создать тут же.
+/// «Новый расход»: сумма, куда (Моё / семья), категория — новую можно создать тут же, дата.
 Future<void> showQuickExpense(BuildContext context, {Circle? circle}) {
   return showAppSheet<void>(context, title: 'Новый расход', builder: (_) => _QuickExpenseForm(initial: circle));
 }
@@ -34,6 +35,7 @@ class _QuickExpenseFormState extends ConsumerState<_QuickExpenseForm> {
   int? _categoryId;
   bool _newCategory = false;
   bool _quickButton = false;
+  DateTime? _spentAt; // null — now
 
   @override
   void dispose() {
@@ -55,6 +57,7 @@ class _QuickExpenseFormState extends ConsumerState<_QuickExpenseForm> {
       'amount': amount,
       'category_id': _categoryId,
       'title': note.isNotEmpty ? note : category?.name,
+      if (_spentAt != null) 'spent_at': _spentAt!.toUtc().toIso8601String(),
     });
     if (_quickButton && category != null) {
       await repo.createQuickButton(circle.id, title: category.name, amount: amount, categoryId: category.id);
@@ -175,10 +178,18 @@ class _QuickExpenseFormState extends ConsumerState<_QuickExpenseForm> {
               child: Text('После записи появится быстрая кнопка', style: TextStyle(color: c.accInk, fontSize: 12, fontWeight: FontWeight.w700)),
             ),
           const SizedBox(height: 10),
-          TextField(
-            controller: _note,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(labelText: 'Комментарий', hintText: 'Где, что именно — необязательно'),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _note,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(labelText: 'Комментарий', hintText: 'Где, что именно — необязательно'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              RecordDateChip(value: _spentAt, onChanged: (d) => setState(() => _spentAt = d)),
+            ],
           ),
           const SizedBox(height: 10),
           GridView.count(

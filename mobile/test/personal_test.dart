@@ -97,4 +97,16 @@ void main() {
     expect(applyAmountKey('7', 'del'), '0');
     expect(moneyForApi('12,50'), '12.50');
   });
+
+  test('date of a new expense or income', () {
+    final now = DateTime(2026, 12, 24, 9, 15);
+    // Today (or a later pick) — null, the server puts «now».
+    expect(recordDateFromPick(DateTime(2026, 12, 24), now), isNull);
+    // A past day keeps the current time and stays on that local day.
+    final past = recordDateFromPick(DateTime(2026, 12, 20), now)!;
+    expect(past, DateTime(2026, 12, 20, 9, 15));
+    expect(past.toUtc().toLocal().day, 20);
+    expect(recordDateLabel(null, now), 'Сегодня');
+    expect(recordDateLabel(DateTime(2026, 12, 23, 9, 15), now), 'Вчера');
+  });
 }

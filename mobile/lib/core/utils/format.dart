@@ -88,3 +88,21 @@ String plural(int n, String one, String few, String many) {
   if (m10 >= 2 && m10 <= 4) return few;
   return many;
 }
+
+/// Date picked for a new expense or income. `null` means «now» (the server sets it).
+/// A past day keeps the current time of day, so the record sits on that local day
+/// and in a natural place in the feed.
+DateTime? recordDateFromPick(DateTime picked, DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(picked.year, picked.month, picked.day);
+  if (!day.isBefore(today)) return null;
+  return DateTime(day.year, day.month, day.day, now.hour, now.minute);
+}
+
+/// Label on the date chip: «Сегодня», «Вчера» or «22 дек.».
+String recordDateLabel(DateTime? d, DateTime now) {
+  if (d == null) return 'Сегодня';
+  final yesterday = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 1));
+  if (DateTime(d.year, d.month, d.day) == yesterday) return 'Вчера';
+  return DateFormat('d MMM', 'ru').format(d);
+}
