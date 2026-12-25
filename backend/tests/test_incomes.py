@@ -86,3 +86,25 @@ async def test_incomes_only_in_personal_and_only_your_own(make_user):
     future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
     r = await me.post(f"/circles/{pid}/incomes", json={"amount": "10", "received_at": future})
     assert r.status_code == 400
+
+
+async def test_balance_subtracts_my_part_in_family_circles(make_user):
+    me = await make_user()
+    wife = await make_user()
+    pid = await _personal(me)
+    family = await circle_with_members(me, wife)
+
+    await me.post(f"/circles/{pid}/incomes", json={"amount": "3000"})
+    await me.post(f"/circles/{pid}/expenses", json={"amount": "30"})
+    await me.post(f"/circles/{family}/expenses", json={"amount": "2600"})  # I paid it in the family
+    await wife.post(f"/circles/{family}/expenses", json={"amount": "500"})  # she paid: not mine
+
+    # Same total as «Потрачено в этом месяце»: 30 + 2600.
+    assert (await me.get("/me/spending")).json()["total"] == "2630.00"
+    b = (await me.get(f"/circles/{pid}/balance")).json()
+    assert b["balance"] == "370.00" and b["month_spent"] == "2630.00"
+
+    # «Кто кому должен» on: my part is half of each shared expense (1300 + 250).
+    await me.patch(f"/circles/{family}", json={"track_balances": True})
+    b = (await me.get(f"/circles/{pid}/balance")).json()
+    assert b["month_spent"] == "1580.00" and b["balance"] == "1420.00"

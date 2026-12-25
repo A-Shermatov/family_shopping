@@ -722,6 +722,18 @@ def _my_share(
     return out
 
 
+async def my_family_spent_between(conn: aiomysql.Connection, user_id: int, dfrom: datetime, dto: datetime) -> Decimal:
+    """My part of the family circles' expenses in [dfrom, dto): the same «Моё в семье» as in my_spending."""
+    total = Decimal(0)
+    for c in await circles_service.list_my_circles(user_id):
+        if c.kind != "family":
+            continue
+        members = await circles_service.members_joined(conn, c.id)
+        rows = await repo.expenses_between(conn, c.id, dfrom, dto)
+        total += sum((a for _, a in _my_share(rows, members, user_id, c.track_balances)), Decimal(0))
+    return total
+
+
 async def my_spending(user_id: int, month: str | None) -> SpendingOut:
     today = localtime.today()
     year, mon = (int(month[:4]), int(month[5:7])) if month else (today.year, today.month)
