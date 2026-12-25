@@ -16,8 +16,9 @@ from app.core.db import db
 from app.core.errors import BadRequest, Conflict, Forbidden, NotFound
 from app.core.localtime import month_bounds
 from app.core.security import to_naive_utc, utcnow
+from app.modules.auth.deps import CurrentUser
 from app.modules.circles import service as circles_service
-from app.modules.circles.deps import Membership
+from app.modules.circles.deps import Membership, circle_member
 from app.modules.expenses import repository as repo
 from app.modules.expenses.schemas import (
     BalanceOut,
@@ -29,8 +30,12 @@ from app.modules.expenses.schemas import (
     ExpenseCreateIn,
     ExpenseLineOut,
     ExpenseOut,
+    ExtraItemIn,
     MemberTotal,
+    MultiCheckoutIn,
+    MultiCheckoutOut,
     PlaceTotal,
+    PurchasedItemIn,
     QuickButtonIn,
     QuickButtonOut,
     QuickUseIn,
@@ -84,6 +89,7 @@ async def _expenses_out(conn: aiomysql.Connection, viewer_id: int, rows: list[di
     return [
         ExpenseOut(
             id=r["id"],
+            circle_id=r["circle_id"],
             amount=r["amount"],
             currency=r["currency"],
             title=r["title"],
@@ -132,37 +138,125 @@ def _shared_part(amount: Decimal, lines: list[tuple[int, Decimal | None, bool]],
 
 
 async def checkout(m: Membership, body: CheckoutIn) -> CheckoutOut:
-    """Close a shopping trip in one transaction.
+    """Close a shopping trip in one circle, in one transaction (see ``_checkout_circle``)."""
+    spent_at = _spent_at(body.spent_at)
+    async with db.transaction() as conn:
+        expense_id, returned, kept = await _checkout_circle(
+            conn,
+            m,
+            purchased=body.purchased,
+            extra_items=body.extra_items,
+            amount=body.amount,
+            category_id=body.category_id,
+            shared=body.shared,
+            spent_at=spent_at,
+            place=body.place,
+            title=body.title,
+            note=body.note,
+            return_unpurchased=body.return_unpurchased,
+        )
+        row = await repo.get_expense(conn, m.circle_id, expense_id)  # never None: allow_empty is off
+        expense = (await _expenses_out(conn, m.user_id, [row]))[0]
+    return CheckoutOut(expense=expense, returned_item_ids=returned, kept_personal_item_ids=kept)
+
+
+async def checkout_many(user: CurrentUser, body: MultiCheckoutIn) -> MultiCheckoutOut:
+    """«Мой список» from several circles: one trip, one expense per circle that bought something.
+
+    Every group is checked out as in ``checkout``; a group with nothing bought only returns
+    its unticked shared items. All circles change in one transaction.
+    """
+    spent_at = _spent_at(body.spent_at)
+    groups = sorted(body.groups, key=lambda g: g.circle_id)  # same lock order for everyone
+    memberships = []
+    for g in groups:
+        m = await circle_member(g.circle_id, user)
+        if m.is_personal:
+            raise BadRequest("В «Моё» нет списков покупок", code="personal_circle_checkout")
+        memberships.append(m)
+
+    created: list[tuple[Membership, int]] = []
+    returned: list[int] = []
+    kept: list[int] = []
+    async with db.transaction() as conn:
+        for m, g in zip(memberships, groups, strict=True):
+            expense_id, back, stay = await _checkout_circle(
+                conn,
+                m,
+                purchased=g.purchased,
+                extra_items=g.extra_items,
+                amount=g.amount,
+                category_id=g.category_id,
+                shared=g.shared,
+                spent_at=spent_at,
+                place=body.place,
+                title=body.title,
+                note=body.note,
+                return_unpurchased=body.return_unpurchased,
+                allow_empty=True,
+            )
+            if expense_id is not None:
+                created.append((m, expense_id))
+            returned += back
+            kept += stay
+        if not created:
+            raise BadRequest("Отметьте покупки или укажите сумму", code="nothing_bought")
+        expenses = [
+            (await _expenses_out(conn, m.user_id, [await repo.get_expense(conn, m.circle_id, expense_id)]))[0]
+            for m, expense_id in created
+        ]
+    return MultiCheckoutOut(expenses=expenses, returned_item_ids=returned, kept_personal_item_ids=kept)
+
+
+async def _checkout_circle(
+    conn: aiomysql.Connection,
+    m: Membership,
+    *,
+    purchased: list[PurchasedItemIn],
+    extra_items: list[ExtraItemIn],
+    amount: Decimal | None,
+    category_id: int | None,
+    shared: bool,
+    spent_at: datetime,
+    place: str | None,
+    title: str | None,
+    note: str | None,
+    return_unpurchased: bool,
+    allow_empty: bool = False,
+) -> tuple[int | None, list[int], list[int]]:
+    """Close a shopping trip in one circle.
 
     1. Lock everything currently assigned to me in this circle (SELECT ... FOR UPDATE).
     2. Items I ticked become ``purchased`` and are linked to the new expense.
     3. Things bought without a request are created already purchased.
     4. Shared items I did not tick go back to the pool with ``carry_over_count + 1``.
        My personal wishes stay in my list.
+
+    With ``allow_empty`` and nothing bought, no expense is made (only step 4): returns ``None``.
     """
-    spent_at = _spent_at(body.spent_at)
-    async with db.transaction() as conn:
-        await items_service.validate_category(conn, m.circle_id, body.category_id)
+    await items_service.validate_category(conn, m.circle_id, category_id)
 
-        mine = await items_service.lock_my_assigned(conn, m.circle_id, m.user_id)
-        mine_by_id = {r["id"]: r for r in mine}
-        missing = [p.item_id for p in body.purchased if p.item_id not in mine_by_id]
-        if missing:
-            raise Conflict(
-                "Некоторые позиции не числятся за вами", code="items_not_assigned", details={"item_ids": missing}
-            )
+    mine = await items_service.lock_my_assigned(conn, m.circle_id, m.user_id)
+    mine_by_id = {r["id"]: r for r in mine}
+    missing = [p.item_id for p in purchased if p.item_id not in mine_by_id]
+    if missing:
+        raise Conflict(
+            "Некоторые позиции не числятся за вами", code="items_not_assigned", details={"item_ids": missing}
+        )
 
-        def share_line(explicit: bool | None, personal: bool) -> bool:
-            # Nothing is split with «shared: false»; otherwise everything but my own wishes, unless chosen per line.
-            if not body.shared:
-                return False
-            return explicit if explicit is not None else not personal
+    def share_line(explicit: bool | None, personal: bool) -> bool:
+        # Nothing is split with «shared: false»; otherwise everything but my own wishes, unless chosen per line.
+        if not shared:
+            return False
+        return explicit if explicit is not None else not personal
 
-        lines: list[tuple[int, Decimal | None, bool]] = [
-            (p.item_id, p.price, share_line(p.shared, mine_by_id[p.item_id]["source"] == "personal"))
-            for p in body.purchased
+    expense_id: int | None = None
+    lines: list[tuple[int, Decimal | None, bool]] = []
+    if purchased or extra_items or amount is not None or not allow_empty:
+        lines = [
+            (p.item_id, p.price, share_line(p.shared, mine_by_id[p.item_id]["source"] == "personal")) for p in purchased
         ]
-        for extra in body.extra_items:
+        for extra in extra_items:
             data = extra.model_dump()
             explicit = data.pop("shared")
             data["purchased_at"] = spent_at
@@ -170,63 +264,68 @@ async def checkout(m: Membership, body: CheckoutIn) -> CheckoutOut:
             lines.append((item_id, extra.price, share_line(explicit, False)))
 
         priced_sum = sum((price for _, price, _ in lines if price is not None), ZERO)
-        amount = body.amount if body.amount is not None else priced_sum
-        if amount <= 0:
-            raise BadRequest("Укажите сумму по чеку или цены позиций", code="amount_required")
-        shared_amount = _shared_part(amount, lines, body.shared)
+        total = amount if amount is not None else priced_sum
+        if total <= 0:
+            raise BadRequest(
+                "Укажите сумму по чеку или цены позиций",
+                code="amount_required",
+                details={"circle_id": m.circle_id},
+            )
+        shared_amount = _shared_part(total, lines, shared)
 
         expense_id = await repo.insert_expense(
             conn,
             {
                 "circle_id": m.circle_id,
                 "paid_by_user_id": m.user_id,
-                "title": body.title,
-                "amount": amount,
+                "title": title,
+                "amount": total,
                 "currency": m.currency,
-                "category_id": body.category_id,
-                "place": body.place,
+                "category_id": category_id,
+                "place": place,
                 "spent_at": spent_at,
-                "note": body.note,
+                "note": note,
                 "is_shared": shared_amount > 0,
                 "shared_amount": shared_amount,
             },
         )
         if lines:
             await repo.insert_lines(conn, expense_id, lines)
-        if body.purchased:
-            await items_service.mark_purchased(conn, [(p.item_id, p.price) for p in body.purchased], m.user_id)
+        if purchased:
+            await items_service.mark_purchased(conn, [(p.item_id, p.price) for p in purchased], m.user_id)
 
-        bought = {p.item_id for p in body.purchased}
-        leftover = [r for r in mine if r["id"] not in bought]
-        kept_personal = [r["id"] for r in leftover if r["source"] == "personal"]
-        returned: list[int] = []
-        if body.return_unpurchased:
-            returned = [r["id"] for r in leftover if r["source"] != "personal"]
-            await items_service.return_unbought(conn, returned)
-        else:
-            kept_personal = [r["id"] for r in leftover]
+    bought = {p.item_id for p in purchased}
+    leftover = [r for r in mine if r["id"] not in bought]
+    kept_personal = [r["id"] for r in leftover if r["source"] == "personal"]
+    returned: list[int] = []
+    if return_unpurchased:
+        returned = [r["id"] for r in leftover if r["source"] != "personal"]
+        await items_service.return_unbought(conn, returned)
+    else:
+        kept_personal = [r["id"] for r in leftover]
 
-        await events.publish(
-            conn,
-            events.PURCHASE_COMPLETED,
-            circle_id=m.circle_id,
-            expense_id=expense_id,
-            user_id=m.user_id,
-            item_ids=[item_id for item_id, _, _ in lines],
-            returned_ids=returned,
-        )
-        await events.publish(
-            conn,
-            events.EXPENSE_ADDED,
-            circle_id=m.circle_id,
-            expense_id=expense_id,
-            user_id=m.user_id,
-            amount=amount,
-            category_id=body.category_id,
-        )
-        row = await repo.get_expense(conn, m.circle_id, expense_id)
-        expense = (await _expenses_out(conn, m.user_id, [row]))[0]
-    return CheckoutOut(expense=expense, returned_item_ids=returned, kept_personal_item_ids=kept_personal)
+    if expense_id is None:
+        return None, returned, kept_personal
+
+    await events.publish(
+        conn,
+        events.PURCHASE_COMPLETED,
+        circle_id=m.circle_id,
+        expense_id=expense_id,
+        user_id=m.user_id,
+        item_ids=[item_id for item_id, _, _ in lines],
+        returned_ids=returned,
+    )
+    await events.publish(
+        conn,
+        events.EXPENSE_ADDED,
+        circle_id=m.circle_id,
+        expense_id=expense_id,
+        user_id=m.user_id,
+        amount=total,
+        category_id=category_id,
+    )
+    return expense_id, returned, kept_personal
 
 
 async def create_expense(m: Membership, body: ExpenseCreateIn) -> ExpenseOut:

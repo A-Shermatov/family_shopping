@@ -15,6 +15,8 @@ from app.modules.expenses.schemas import (
     CheckoutOut,
     ExpenseCreateIn,
     ExpenseOut,
+    MultiCheckoutIn,
+    MultiCheckoutOut,
     QuickButtonIn,
     QuickButtonOut,
     QuickButtonUpdateIn,
@@ -145,6 +147,12 @@ async def delete_quick_button(button_id: int, m: Member) -> OkResponse:
 async def use_quick_button(button_id: int, m: Member, body: QuickUseIn | None = None) -> ExpenseOut:
     """Record the expense in one tap (optionally with another amount this time)."""
     return await service.use_quick_button(m, button_id, body or QuickUseIn())
+
+
+@me_router.post("/checkout", response_model=MultiCheckoutOut, status_code=status.HTTP_201_CREATED)
+async def checkout_many(body: MultiCheckoutIn, user: Me) -> MultiCheckoutOut:
+    """«Мой список» из нескольких кругов: one trip, one expense per circle that bought something."""
+    return await service.checkout_many(user, body)
 
 
 @me_router.get("/spending", response_model=SpendingOut)
