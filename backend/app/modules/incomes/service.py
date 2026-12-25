@@ -1,6 +1,7 @@
 """«Моё»: money coming in and what is left.
 
-Only the personal circle has incomes: family circles stay as they are.
+Only the personal circle has incomes. The balance subtracts everything I spent:
+«Моё» plus my part of the family circles, the same total as «Потрачено в этом месяце».
 The balance starts at the first income, so expenses recorded before the user
 began tracking incomes don't make it negative.
 """
@@ -185,19 +186,24 @@ async def delete_income(m: Membership, income_id: int) -> None:
 
 
 async def balance(m: Membership, month: str | None) -> BalanceOut:
-    """Остаток = all incomes − «Моё» expenses since the first income; plus this month's in and out."""
+    """Остаток = all incomes − everything I spent since the first income; plus this month's in and out.
+
+    «Everything I spent» is the same total as «Потрачено в этом месяце»: «Моё» itself plus my part
+    of the family circles («Моё в семье»).
+    """
     _personal_only(m)
     today = localtime.today()
     year, mon = (int(month[:4]), int(month[5:7])) if month else (today.year, today.month)
     start, end = localtime.month_bounds_of(year, mon)
+
+    async def spent(conn: aiomysql.Connection, dfrom: datetime, dto: datetime) -> Decimal:
+        own = await expenses_service.spent_between(conn, m.circle_id, dfrom, dto)
+        return own + await expenses_service.my_family_spent_between(conn, m.user_id, dfrom, dto)
+
     async with db.connection() as conn:
         first_at, total_in = await repo.first_and_total(conn, m.circle_id)
-        spent_since = (
-            await expenses_service.spent_between(conn, m.circle_id, first_at, utcnow() + timedelta(days=1))
-            if first_at is not None
-            else Decimal(0)
-        )
-        month_spent = await expenses_service.spent_between(conn, m.circle_id, start, end)
+        spent_since = await spent(conn, first_at, utcnow() + timedelta(days=1)) if first_at is not None else Decimal(0)
+        month_spent = await spent(conn, start, end)
         by_source = await repo.totals_by_source(conn, m.circle_id, start, end)
         sources = await repo.sources_by_ids(conn, [r["source_id"] for r in by_source if r["source_id"]])
 

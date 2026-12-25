@@ -47,12 +47,14 @@ class IncomeSourceTotal(ApiModel):
 
 
 class BalanceOut(ApiModel):
-    """«Моё»: what is left = all money in minus «Моё» expenses since the first income."""
+    """«Моё»: what is left = all money in minus everything I spent («Моё» + my family part) since the first income."""
 
     currency: str
-    balance: SignedMoney = Field(description="Остаток: приход минус расходы в «Моё» с первого прихода")
+    balance: SignedMoney = Field(
+        description="Остаток: приход минус все мои расходы («Моё» и моя часть в семье) с первого прихода"
+    )
     since: UtcDateTime | None = Field(description="Дата первого прихода; null — приходов ещё нет")
     month: str = Field(description="YYYY-MM")
     month_income: Money
-    month_spent: Money = Field(description="Расходы в «Моё» за месяц")
+    month_spent: Money = Field(description="Мои расходы за месяц: «Моё» и моя часть в семье")
     month_sources: list[IncomeSourceTotal]
