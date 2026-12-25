@@ -364,9 +364,13 @@ class Expense {
     this.category,
     this.paidBy,
     this.note,
+    this.circleId,
   });
 
   final int id;
+
+  /// The circle the expense is in (older servers don't send it).
+  final int? circleId;
   final String amount;
   final String currency;
   final String? title;
@@ -386,6 +390,7 @@ class Expense {
 
   factory Expense.fromJson(Json j) => Expense(
         id: j['id'] as int,
+        circleId: j['circle_id'] as int?,
         amount: j['amount'] as String,
         currency: j['currency'] as String,
         title: j['title'] as String?,

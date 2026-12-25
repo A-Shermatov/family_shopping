@@ -53,6 +53,42 @@ class CheckoutIn(ApiModel):
         return self
 
 
+class CheckoutGroupIn(ApiModel):
+    """What was bought for one circle in a trip that covers several («Мой список» из всех кругов)."""
+
+    circle_id: int
+    purchased: list[PurchasedItemIn] = Field(default_factory=list, max_length=200)
+    extra_items: list[ExtraItemIn] = Field(
+        default_factory=list, max_length=100, description="Купленное без заявки — записывается на этот круг"
+    )
+    amount: PositiveMoney | None = Field(default=None, description="Сумма по чеку для этого круга")
+    category_id: int | None = None
+    shared: bool = True
+
+
+class MultiCheckoutIn(ApiModel):
+    """One shopping trip over several circles. A group with nothing bought only returns its unticked items."""
+
+    groups: list[CheckoutGroupIn] = Field(min_length=1, max_length=20)
+    spent_at: UtcDateTime | None = None
+    place: str | None = Field(default=None, max_length=120)
+    title: str | None = Field(default=None, max_length=200)
+    note: str | None = Field(default=None, max_length=500)
+    return_unpurchased: bool = True
+
+    @model_validator(mode="after")
+    def _valid(self) -> "MultiCheckoutIn":
+        circles = [g.circle_id for g in self.groups]
+        if len(circles) != len(set(circles)):
+            raise ValueError("Круги в groups повторяются")
+        ids = [p.item_id for g in self.groups for p in g.purchased]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Позиции в purchased повторяются")
+        if not any(g.purchased or g.extra_items or g.amount is not None for g in self.groups):
+            raise ValueError("Укажите купленные позиции или сумму")
+        return self
+
+
 class ExpenseCreateIn(ApiModel):
     """A standalone expense with no items (e.g. a quick payment)."""
 
@@ -76,6 +112,7 @@ class ExpenseLineOut(ApiModel):
 
 class ExpenseOut(ApiModel):
     id: int
+    circle_id: int
     amount: Money
     currency: str
     title: str | None
@@ -93,6 +130,12 @@ class ExpenseOut(ApiModel):
 
 class CheckoutOut(ApiModel):
     expense: ExpenseOut
+    returned_item_ids: list[int]
+    kept_personal_item_ids: list[int]
+
+
+class MultiCheckoutOut(ApiModel):
+    expenses: list[ExpenseOut]
     returned_item_ids: list[int]
     kept_personal_item_ids: list[int]
 

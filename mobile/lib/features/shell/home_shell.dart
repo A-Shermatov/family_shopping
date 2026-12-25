@@ -43,7 +43,8 @@ class HomeShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final circle = ref.watch(currentCircleProvider).valueOrNull;
-    final myCount = circle == null || circle.isPersonal ? 0 : (ref.watch(myItemsProvider(circle.id)).valueOrNull?.length ?? 0);
+    // «Мой список» is one for all family circles.
+    final myCount = circle == null || circle.isPersonal ? 0 : (ref.watch(myAllItemsProvider).valueOrNull?.length ?? 0);
     // «Новые для вас» in the shared list; drops to 0 once the list has been on screen.
     final newCount = circle == null || circle.isPersonal
         ? 0

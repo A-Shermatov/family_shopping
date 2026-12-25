@@ -13,6 +13,14 @@ class CheckoutResult {
   final List<int> returnedIds;
 }
 
+class MultiCheckoutResult {
+  const MultiCheckoutResult(this.expenses, this.returnedIds);
+
+  /// One per circle that bought something.
+  final List<Expense> expenses;
+  final List<int> returnedIds;
+}
+
 class ExpensesRepository {
   ExpensesRepository(this._api);
 
@@ -21,6 +29,15 @@ class ExpensesRepository {
   Future<CheckoutResult> checkout(int circleId, Json body) async {
     final r = await _api.post<Json>('/circles/$circleId/expenses/checkout', body);
     return CheckoutResult(Expense.fromJson(r['expense'] as Json), (r['returned_item_ids'] as List).cast<int>());
+  }
+
+  /// «Мой список» from several circles: one trip, one expense per circle.
+  Future<MultiCheckoutResult> checkoutMany(Json body) async {
+    final r = await _api.post<Json>('/me/checkout', body);
+    return MultiCheckoutResult(
+      [for (final j in r['expenses'] as List) Expense.fromJson(j as Json)],
+      (r['returned_item_ids'] as List).cast<int>(),
+    );
   }
 
   Future<List<Expense>> list(int circleId, {DateTime? from, DateTime? to}) async {

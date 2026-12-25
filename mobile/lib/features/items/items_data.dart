@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_client.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../circles/circles_data.dart';
 
 class ClaimResult {
   const ClaimResult(this.claimed, this.unavailable);
@@ -68,6 +69,41 @@ final sharedItemsProvider = FutureProvider.autoDispose.family<List<Item>, int>(
 final myItemsProvider = FutureProvider.autoDispose.family<List<Item>, int>(
   (ref, circleId) => ref.watch(itemsRepositoryProvider).list(circleId, mine: true),
 );
+
+/// One line of «Мой список» together with the circle it belongs to.
+class MyEntry {
+  const MyEntry(this.circle, this.item);
+
+  final Circle circle;
+  final Item item;
+}
+
+/// My family circles («Моё» has no lists), in the order the server gives them.
+final familyCirclesProvider = FutureProvider.autoDispose<List<Circle>>((ref) async {
+  final circles = await ref.watch(circlesProvider.future);
+  return [for (final c in circles) if (!c.isPersonal) c];
+});
+
+/// «Мой список» of all my family circles as one list: what I took into work plus my own wishes.
+///
+/// A circle that can't be read right now (e.g. the owner blocked me for a while) is left out;
+/// only when none can be read the error is shown.
+final myAllItemsProvider = FutureProvider.autoDispose<List<MyEntry>>((ref) async {
+  final circles = await ref.watch(familyCirclesProvider.future);
+  final errors = <Object>[];
+  final lists = await Future.wait([
+    for (final c in circles)
+      ref.watch(myItemsProvider(c.id).future).then<List<Item>?>((v) => v, onError: (Object e) {
+        errors.add(e);
+        return null;
+      }),
+  ]);
+  if (circles.isNotEmpty && lists.every((l) => l == null)) throw errors.first;
+  return [
+    for (var i = 0; i < circles.length; i++)
+      for (final item in lists[i] ?? const <Item>[]) MyEntry(circles[i], item),
+  ];
+});
 
 final categoriesProvider = FutureProvider.autoDispose.family<List<Category>, int>(
   (ref, circleId) => ref.watch(itemsRepositoryProvider).categories(circleId),
