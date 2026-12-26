@@ -17,7 +17,56 @@ import 'item_details_sheet.dart';
 import 'item_tile.dart';
 import 'items_data.dart';
 
-/// «Мой список»: items I took from the shared list plus my own wishes.
+/// My items from one circle: taken from its shared list, and my own wishes there.
+class MyCircleItems {
+  const MyCircleItems(this.circle, this.taken, this.own);
+
+  final Circle circle;
+  final List<Item> taken;
+  final List<Item> own;
+
+  List<Item> get all => [...taken, ...own];
+}
+
+/// «Мой список» across all my (non-personal) circles: the current circle first,
+/// then the rest by name; only circles where I have something.
+class MyItemsEverywhere {
+  const MyItemsEverywhere(this.groups, {this.loading = false, this.error});
+
+  final List<MyCircleItems> groups;
+  final bool loading;
+  final Object? error;
+
+  int get count => groups.fold(0, (n, g) => n + g.all.length);
+}
+
+final myItemsEverywhereProvider = Provider.autoDispose<MyItemsEverywhere>((ref) {
+  final circles = [
+    for (final c in ref.watch(circlesProvider).valueOrNull ?? const <Circle>[])
+      if (!c.isPersonal) c,
+  ];
+  final currentId = ref.watch(currentCircleIdProvider);
+  final groups = <MyCircleItems>[];
+  var loading = false;
+  Object? error;
+  for (final c in circles) {
+    final async = ref.watch(myItemsProvider(c.id));
+    if (async.isLoading && !async.hasValue) loading = true;
+    if (async.hasError && !async.hasValue) error ??= async.error;
+    final items = async.valueOrNull ?? const <Item>[];
+    final taken = newestFirst(items.where((i) => i.status == 'assigned' && !i.isPersonal));
+    final own = newestFirst(items.where((i) => i.status == 'assigned' && i.isPersonal));
+    if (taken.isNotEmpty || own.isNotEmpty) groups.add(MyCircleItems(c, taken, own));
+  }
+  groups.sort((a, b) {
+    if (a.circle.id == currentId) return -1;
+    if (b.circle.id == currentId) return 1;
+    return a.circle.name.toLowerCase().compareTo(b.circle.name.toLowerCase());
+  });
+  return MyItemsEverywhere(groups, loading: loading, error: error);
+});
+
+/// «Мой список»: what I took from the shared lists of all my circles plus my own wishes.
 class MyListScreen extends ConsumerWidget {
   const MyListScreen({super.key});
 
@@ -31,27 +80,116 @@ class MyListScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _refresh(WidgetRef ref) async {
+    final circles = ref.read(circlesProvider).valueOrNull ?? const <Circle>[];
+    await Future.wait([
+      for (final c in circles)
+        if (!c.isPersonal) ref.refresh(myItemsProvider(c.id).future).catchError((_) => const <Item>[]),
+    ]);
+  }
+
+  /// Checkout works inside one circle: with items in several, ask which one first.
+  Future<void> _checkout(BuildContext context, WidgetRef ref, List<MyCircleItems> groups) async {
+    final current = ref.read(circleProvider);
+    Circle? target;
+    if (groups.isEmpty || (groups.length == 1 && groups.first.circle.id == current.id)) {
+      target = current;
+    } else if (groups.length == 1) {
+      target = groups.first.circle;
+    } else {
+      target = await showModalBottomSheet<Circle>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('В каком круге оформить расход?', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              ),
+              for (final g in groups)
+                ListTile(
+                  leading: const Icon(Icons.groups_2_outlined),
+                  title: Text(g.circle.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text('${g.all.length} ${plural(g.all.length, 'позиция', 'позиции', 'позиций')}'),
+                  onTap: () => Navigator.pop(context, g.circle),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      );
+    }
+    if (target == null || !context.mounted) return;
+    if (target.id != current.id) await ref.read(currentCircleIdProvider.notifier).select(target.id);
+    if (context.mounted) context.push('/checkout');
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final circle = ref.watch(circleProvider);
-    final async = ref.watch(myItemsProvider(circle.id));
-    final items = async.valueOrNull ?? const <Item>[];
-    final taken = newestFirst(items.where((i) => i.status == 'assigned' && !i.isPersonal));
-    final own = newestFirst(items.where((i) => i.status == 'assigned' && i.isPersonal));
-    final all = [...taken, ...own];
-    final sum = all.fold<double>(0, (s, i) => s + (parseMoney(i.price) ?? 0));
+    final mine = ref.watch(myItemsEverywhereProvider);
+    final groups = mine.groups;
+    final all = [for (final g in groups) ...g.all];
+    final several = groups.length > 1;
+    // The sum only makes sense in one currency: shown when everything is in one circle.
+    final sum = several ? 0.0 : all.fold<double>(0, (s, i) => s + (parseMoney(i.price) ?? 0));
+    final sumCurrency = groups.isEmpty ? circle.currency : groups.first.circle.currency;
     final myGender = ref.watch(authControllerProvider).valueOrNull?.gender;
     final bought = pastVerb('купил', myGender);
     final boughtCap = pastVerb('Купил', myGender);
     final urgent = all.where((i) => i.isUrgent).length;
 
-    Widget releaseButton(Item item) => IconButton.filledTonal(
+    Widget releaseButton(Circle circle, Item item) => IconButton.filledTonal(
           tooltip: item.isPersonal ? 'Перенести в общий список' : 'Вернуть в общий список',
           style: IconButton.styleFrom(backgroundColor: c.sunk, foregroundColor: c.text),
           onPressed: () => _release(ref, circle, item),
           icon: Icon(item.isPersonal ? Icons.group_add_outlined : Icons.undo_rounded, size: 19),
         );
+
+    Widget tile(Circle circle, Item item) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: ItemTile(
+            item: item,
+            currency: circle.currency,
+            onTap: () => showItemDetails(context, circle, item),
+            onLongPress: item.isPersonal ? () => showItemSheet(context, circle, item: item) : null,
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (item.price != null)
+                Text('${formatMoney(item.price, compact: true)} ', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+              releaseButton(circle, item),
+            ]),
+          ),
+        );
+
+    List<Widget> section(MyCircleItems g) => [
+          if (several)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 14, 4, 2),
+              child: Row(
+                children: [
+                  Icon(Icons.groups_2_outlined, size: 18, color: c.accInk),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(g.circle.name,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  ),
+                  Text('${g.all.length}', style: TextStyle(color: c.muted, fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ),
+          if (g.taken.isNotEmpty) ...[
+            const SectionLabel('Из общего списка'),
+            for (final item in g.taken) tile(g.circle, item),
+          ],
+          if (g.own.isNotEmpty) ...[
+            const SectionLabel('Мои хотелки'),
+            for (final item in g.own) tile(g.circle, item),
+          ],
+        ];
 
     return Scaffold(
       body: SafeArea(
@@ -59,7 +197,7 @@ class MyListScreen extends ConsumerWidget {
         child: Stack(
           children: [
             RefreshIndicator(
-              onRefresh: () => ref.refresh(myItemsProvider(circle.id).future),
+              onRefresh: () => _refresh(ref),
               child: ListView(
                 padding: EdgeInsets.fromLTRB(16, 18, 16, bottomClearance(context) + 100),
                 children: [
@@ -94,9 +232,9 @@ class MyListScreen extends ConsumerWidget {
                       ),
                     ),
                   const SizedBox(height: 6),
-                  if (async.hasError && items.isEmpty)
-                    ErrorView(error: async.error!, onRetry: () => ref.invalidate(myItemsProvider(circle.id)))
-                  else if (async.isLoading && items.isEmpty)
+                  if (mine.error != null && all.isEmpty)
+                    ErrorView(error: mine.error!, onRetry: () => ref.invalidate(myItemsProvider))
+                  else if (mine.loading && all.isEmpty)
                     const Padding(padding: EdgeInsets.only(top: 60), child: LoadingView())
                   else if (all.isEmpty)
                     EmptyView(
@@ -105,43 +243,8 @@ class MyListScreen extends ConsumerWidget {
                       subtitle: uiText(ref, 'my_list.empty_text',
                           'Отметьте позиции в общем списке и нажмите «Взять в работу» или добавьте что-то себе'),
                     )
-                  else ...[
-                    if (taken.isNotEmpty) ...[
-                      const SectionLabel('Из общего списка'),
-                      for (final item in taken)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: ItemTile(
-                            item: item,
-                            currency: circle.currency,
-                            onTap: () => showItemDetails(context, circle, item),
-                            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                              if (item.price != null)
-                                Text('${formatMoney(item.price, compact: true)} ', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-                              releaseButton(item),
-                            ]),
-                          ),
-                        ),
-                    ],
-                    if (own.isNotEmpty) ...[
-                      const SectionLabel('Мои хотелки'),
-                      for (final item in own)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: ItemTile(
-                            item: item,
-                            currency: circle.currency,
-                            onTap: () => showItemDetails(context, circle, item),
-                            onLongPress: () => showItemSheet(context, circle, item: item),
-                            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                              if (item.price != null)
-                                Text('${formatMoney(item.price, compact: true)} ', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
-                              releaseButton(item),
-                            ]),
-                          ),
-                        ),
-                    ],
-                  ],
+                  else
+                    for (final g in groups) ...section(g),
                 ],
               ),
             ),
@@ -150,13 +253,13 @@ class MyListScreen extends ConsumerWidget {
               right: 16,
               bottom: bottomClearance(context) + 12,
               child: FilledButton.icon(
-                onPressed: () => context.push('/checkout'),
+                onPressed: () => _checkout(context, ref, groups),
                 icon: const Icon(Icons.check_rounded),
                 label: Text(
                   all.isEmpty
                       ? '$boughtCap без заявки — внести расход'
                       : sum > 0
-                          ? 'Я $bought — оформить · ≈ ${formatMoney(sum, compact: true)} ${currencyLabel(circle.currency)}'
+                          ? 'Я $bought — оформить · ≈ ${formatMoney(sum, compact: true)} ${currencyLabel(sumCurrency)}'
                           : 'Я $bought — оформить расход',
                 ),
               ),

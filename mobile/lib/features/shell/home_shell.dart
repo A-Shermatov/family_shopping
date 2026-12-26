@@ -8,6 +8,7 @@ import '../../core/ui_remote/ui_bundle.dart';
 import '../../core/ui_remote/ui_screen.dart';
 import '../circles/circles_data.dart';
 import '../items/items_data.dart';
+import '../items/my_list_screen.dart';
 import '../../core/ui_remote/ui_content.dart';
 
 const _personalTabs = [
@@ -43,7 +44,8 @@ class HomeShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final circle = ref.watch(currentCircleProvider).valueOrNull;
-    final myCount = circle == null || circle.isPersonal ? 0 : (ref.watch(myItemsProvider(circle.id)).valueOrNull?.length ?? 0);
+    // What I still have to buy in all my circles (the tab shows them together).
+    final myCount = circle == null || circle.isPersonal ? 0 : ref.watch(myItemsEverywhereProvider).count;
     // «Новые для вас» in the shared list; drops to 0 once the list has been on screen.
     final newCount = circle == null || circle.isPersonal
         ? 0
