@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from fastapi.responses import FileResponse, Response
@@ -15,6 +15,7 @@ from app.modules.expenses.schemas import (
     CheckoutOut,
     ExpenseCreateIn,
     ExpenseOut,
+    PurchasesOut,
     QuickButtonIn,
     QuickButtonOut,
     QuickButtonUpdateIn,
@@ -82,6 +83,34 @@ async def report_summary(
 ) -> ReportSummary:
     """Spending of the circle for a period (default: last 30 days). Owner or members with report access."""
     return await service.report_summary(m, date_from, date_to)
+
+
+@router.get("/reports/purchases", response_model=PurchasesOut)
+async def report_purchases(
+    m: Member,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    category_id: int | None = None,
+    uncategorized: bool = False,
+    paid_by: int | None = None,
+    item_type: Literal["product", "service"] | None = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+) -> PurchasesOut:
+    """Everything bought in a period, line by line (default: last 30 days).
+
+    Filters: a category (or ``uncategorized``), who paid, goods or services, words in the title.
+    Without report access only what I paid for.
+    """
+    return await service.purchases(
+        m,
+        date_from=date_from,
+        date_to=date_to,
+        category_id=category_id,
+        uncategorized=uncategorized,
+        paid_by=paid_by,
+        item_type=item_type,
+        query=q,
+    )
 
 
 @router.get("/reports/export.csv", response_class=Response)

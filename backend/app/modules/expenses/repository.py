@@ -119,15 +119,42 @@ async def report_totals(conn: aiomysql.Connection, circle_id: int, dfrom: dateti
     )
 
 
-async def report_by_category(
-    conn: aiomysql.Connection, circle_id: int, dfrom: datetime, dto: datetime
+async def report_expense_rows(
+    conn: aiomysql.Connection,
+    circle_id: int,
+    dfrom: datetime,
+    dto: datetime,
+    *,
+    paid_by: int | None = None,
+    limit: int | None = None,
 ) -> list[dict[str, Any]]:
+    """Expenses of the period, newest first («что купили», траты по категориям)."""
+    sql = (
+        f"SELECT e.id, e.title, e.amount, e.category_id, e.paid_by_user_id, e.spent_at, e.place, e.is_shared "
+        f"FROM expenses e WHERE {PERIOD}"
+    )
+    params: list[Any] = [circle_id, dfrom, dto]
+    if paid_by is not None:
+        sql += " AND e.paid_by_user_id = %s"
+        params.append(paid_by)
+    sql += " ORDER BY e.spent_at DESC, e.id DESC"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
+    return await fetch_all(conn, sql, tuple(params))
+
+
+async def report_line_rows(conn: aiomysql.Connection, expense_ids: list[int]) -> list[dict[str, Any]]:
+    """The bought items of these expenses with what was bought (quantity, unit, prices, category)."""
+    if not expense_ids:
+        return []
     return await fetch_all(
         conn,
-        f"SELECT e.category_id, c.name, c.color, COUNT(*) AS count, SUM(e.amount) AS total "
-        f"FROM expenses e LEFT JOIN categories c ON c.id = e.category_id WHERE {PERIOD} "
-        f"GROUP BY e.category_id, c.name, c.color ORDER BY total DESC",
-        (circle_id, dfrom, dto),
+        f"SELECT ei.expense_id, ei.allocated_amount, ei.is_shared, i.id AS item_id, i.title, i.item_type, "
+        f"i.source, i.quantity, i.unit, i.unit_price, i.category_id "
+        f"FROM expense_items ei JOIN items i ON i.id = ei.item_id "
+        f"WHERE ei.expense_id IN ({placeholders(expense_ids)}) ORDER BY ei.expense_id, i.id",
+        tuple(expense_ids),
     )
 
 

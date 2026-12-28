@@ -31,6 +31,8 @@ from app.modules.expenses.schemas import (
     ExpenseOut,
     MemberTotal,
     PlaceTotal,
+    PurchaseRowOut,
+    PurchasesOut,
     QuickButtonIn,
     QuickButtonOut,
     QuickUseIn,
@@ -63,7 +65,11 @@ async def _expenses_out(conn: aiomysql.Connection, viewer_id: int, rows: list[di
     lines = await repo.lines_for(conn, [r["id"] for r in rows])
     items = {i["id"]: i for i in await items_service.get_items_by_ids(conn, [ln["item_id"] for ln in lines])}
     categories = await items_service.categories_by_ids(
-        conn, sorted({r["category_id"] for r in rows if r["category_id"]})
+        conn,
+        sorted(
+            {r["category_id"] for r in rows if r["category_id"]}
+            | {i["category_id"] for i in items.values() if i["category_id"]}
+        ),
     )
     people = await users_service.people(conn, viewer_id, [r["paid_by_user_id"] for r in rows])
     by_expense: dict[int, list[ExpenseLineOut]] = {}
@@ -79,6 +85,12 @@ async def _expenses_out(conn: aiomysql.Connection, viewer_id: int, rows: list[di
                 source=item["source"],
                 amount=ln["allocated_amount"],
                 shared=bool(ln["is_shared"]),
+                quantity=item["quantity"],
+                unit=item["unit"],
+                unit_price=item["unit_price"],
+                category=items_service.category_out(categories[item["category_id"]])
+                if item["category_id"] in categories
+                else None,
             )
         )
     return [
@@ -194,7 +206,7 @@ async def checkout(m: Membership, body: CheckoutIn) -> CheckoutOut:
         if lines:
             await repo.insert_lines(conn, expense_id, lines)
         if body.purchased:
-            await items_service.mark_purchased(conn, [(p.item_id, p.price) for p in body.purchased], m.user_id)
+            await items_service.mark_bought(conn, [p.bought() for p in body.purchased], m.user_id)
 
         bought = {p.item_id for p in body.purchased}
         leftover = [r for r in mine if r["id"] not in bought]
@@ -400,7 +412,10 @@ async def report_summary(m: Membership, date_from: datetime | None, date_to: dat
     dfrom, dto = _period(date_from, date_to)
     async with db.connection() as conn:
         totals = await repo.report_totals(conn, m.circle_id, dfrom, dto)
-        by_category = await repo.report_by_category(conn, m.circle_id, dfrom, dto)
+        rows, _ = await _purchase_rows(conn, m.circle_id, dfrom, dto)
+        categories = await items_service.categories_by_ids(
+            conn, sorted({r["category_id"] for r in rows if r["category_id"]})
+        )
         by_member = await repo.report_by_member(conn, m.circle_id, dfrom, dto)
         by_place = await repo.report_by_place(conn, m.circle_id, dfrom, dto)
         allocated = await repo.report_allocated_by_type(conn, m.circle_id, dfrom, dto)
@@ -421,18 +436,219 @@ async def report_summary(m: Membership, date_from: datetime | None, date_to: dat
         total=Decimal(totals["total"] or 0),
         count=int(totals["count"] or 0),
         by_type=TypeSplit(**split),
-        by_category=[
-            CategoryTotal(
-                category_id=r["category_id"],
-                name=r["name"] or "Без категории",
-                color=r["color"],
-                total=r["total"],
-                count=r["count"],
-            )
-            for r in by_category
-        ],
+        by_category=_by_category(rows, categories),
         by_member=[MemberTotal(user=people.get(r["user_id"]), total=r["total"], count=r["count"]) for r in by_member],
         by_place=[PlaceTotal(place=r["place"] or "Не указано", total=r["total"], count=r["count"]) for r in by_place],
+    )
+
+
+def _split_receipt(
+    expense: dict[str, Any], lines: list[dict[str, Any]]
+) -> tuple[list[Decimal | None], Decimal, int | None]:
+    """How one receipt divides between its lines.
+
+    Returns the amount of every line (None — no price on it), what is left of the receipt and that rest's
+    category. Line prices above the receipt (a discount at the till) are scaled down to it. The rest goes
+    to the receipt's category, or to the one category all its unpriced lines share.
+    """
+    amount = Decimal(expense["amount"])
+    priced = sum((Decimal(ln["allocated_amount"]) for ln in lines if ln["allocated_amount"] is not None), ZERO)
+    parts: list[Decimal | None] = [
+        None if ln["allocated_amount"] is None else Decimal(ln["allocated_amount"]) for ln in lines
+    ]
+    if priced > amount:
+        scaled = [None if p is None else (p * amount / priced).quantize(CENT) for p in parts]
+        drift = amount - sum((p for p in scaled if p is not None), ZERO)
+        last = max(i for i, p in enumerate(scaled) if p is not None)
+        scaled[last] = scaled[last] + drift  # kopecks lost to rounding
+        parts, priced = scaled, amount
+    rest = amount - priced
+    rest_category = expense["category_id"]
+    if rest_category is None:
+        unpriced = {ln["category_id"] for ln, p in zip(lines, parts, strict=True) if p is None}
+        if len(unpriced) == 1:
+            rest_category = next(iter(unpriced))
+    return parts, rest, rest_category
+
+
+async def _purchase_rows(
+    conn: aiomysql.Connection,
+    circle_id: int,
+    dfrom: datetime,
+    dto: datetime,
+    *,
+    paid_by: int | None = None,
+    limit: int | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Every bought thing of the period as rows: items, expenses without items, rests of receipts.
+
+    The amounts of the rows add up to the expenses' total, so a category's rows match its sum in the summary.
+    """
+    expenses = await repo.report_expense_rows(
+        conn, circle_id, dfrom, dto, paid_by=paid_by, limit=None if limit is None else limit + 1
+    )
+    truncated = limit is not None and len(expenses) > limit
+    expenses = expenses[:limit] if limit is not None else expenses
+    lines_by_expense: dict[int, list[dict[str, Any]]] = {}
+    for ln in await repo.report_line_rows(conn, [e["id"] for e in expenses]):
+        lines_by_expense.setdefault(ln["expense_id"], []).append(ln)
+
+    rows: list[dict[str, Any]] = []
+    for e in expenses:
+        common = {
+            "expense_id": e["id"],
+            "paid_by_user_id": e["paid_by_user_id"],
+            "spent_at": e["spent_at"],
+            "place": e["place"],
+        }
+        empty = {"item_id": None, "item_type": None, "source": None, "quantity": None, "unit": None, "unit_price": None}
+        lines = lines_by_expense.get(e["id"], [])
+        if not lines:
+            rows.append(
+                common
+                | empty
+                | {
+                    "kind": "expense",
+                    "title": e["title"],
+                    "amount": Decimal(e["amount"]),
+                    "category_id": e["category_id"],
+                    "shared": bool(e["is_shared"]),
+                }
+            )
+            continue
+        parts, rest, rest_category = _split_receipt(e, lines)
+        for ln, part in zip(lines, parts, strict=True):
+            rows.append(
+                common
+                | {
+                    "kind": "item",
+                    "item_id": ln["item_id"],
+                    "title": ln["title"],
+                    "item_type": ln["item_type"],
+                    "source": ln["source"],
+                    "quantity": ln["quantity"],
+                    "unit": ln["unit"],
+                    "unit_price": ln["unit_price"],
+                    "amount": part,
+                    "category_id": ln["category_id"] or e["category_id"],
+                    "shared": bool(ln["is_shared"]),
+                }
+            )
+        if rest > 0:
+            unpriced = [ln["title"] for ln, p in zip(lines, parts, strict=True) if p is None]
+            rows.append(
+                common
+                | empty
+                | {
+                    "kind": "rest",
+                    "title": e["title"] or (", ".join(unpriced[:3]) + ("…" if len(unpriced) > 3 else "")) or None,
+                    "amount": rest,
+                    "category_id": rest_category,
+                    "shared": bool(e["is_shared"]),
+                }
+            )
+    return rows, truncated
+
+
+def _by_category(rows: list[dict[str, Any]], categories: dict[int, dict[str, Any]]) -> list[CategoryTotal]:
+    totals: dict[int | None, Decimal] = {}
+    receipts: dict[int | None, set[int]] = {}
+    for r in rows:
+        if r["amount"] is None:
+            continue
+        key = r["category_id"] if r["category_id"] in categories else None
+        totals[key] = totals.get(key, ZERO) + r["amount"]
+        receipts.setdefault(key, set()).add(r["expense_id"])
+    return [
+        CategoryTotal(
+            category_id=key,
+            name=categories[key]["name"] if key is not None else "Без категории",
+            color=categories[key]["color"] if key is not None else None,
+            total=total,
+            count=len(receipts[key]),
+        )
+        for key, total in sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
+        if total > 0
+    ]
+
+
+PURCHASES_LIMIT = 1000
+
+
+async def purchases(
+    m: Membership,
+    *,
+    date_from: datetime | None,
+    date_to: datetime | None,
+    category_id: int | None,
+    uncategorized: bool,
+    paid_by: int | None,
+    item_type: str | None,
+    query: str | None,
+) -> PurchasesOut:
+    """«Что купили» for a period: every bought item with amount, price per unit, category, who and when.
+
+    Without report access a member sees only what they paid for (as in the list of expenses).
+    """
+    dfrom, dto = _period(date_from, date_to)
+    if not m.can_view_reports:
+        paid_by = m.user_id
+    async with db.connection() as conn:
+        rows, truncated = await _purchase_rows(conn, m.circle_id, dfrom, dto, paid_by=paid_by, limit=PURCHASES_LIMIT)
+        categories = await items_service.categories_by_ids(
+            conn, sorted({r["category_id"] for r in rows if r["category_id"]})
+        )
+        needle = (query or "").strip().casefold()
+
+        def keep(r: dict[str, Any]) -> bool:
+            category = r["category_id"] if r["category_id"] in categories else None
+            if uncategorized and category is not None:
+                return False
+            if category_id is not None and category != category_id:
+                return False
+            if item_type is not None and r["item_type"] != item_type:
+                return False
+            return not needle or needle in (r["title"] or "").casefold()
+
+        rows = [r for r in rows if keep(r)]
+        people = await users_service.people(conn, m.user_id, sorted({r["paid_by_user_id"] for r in rows}))
+
+    def title(r: dict[str, Any]) -> str:
+        if r["title"]:
+            return r["title"]
+        category = categories.get(r["category_id"])
+        return category["name"] if category else ("Остаток чека" if r["kind"] == "rest" else "Расход")
+
+    return PurchasesOut(
+        date_from=dfrom,
+        date_to=dto,
+        currency=m.currency,
+        total=sum((r["amount"] for r in rows if r["amount"] is not None), ZERO),
+        count=len(rows),
+        unpriced=sum(1 for r in rows if r["amount"] is None),
+        truncated=truncated,
+        items=[
+            PurchaseRowOut(
+                kind=r["kind"],
+                expense_id=r["expense_id"],
+                item_id=r["item_id"],
+                title=title(r),
+                item_type=r["item_type"],
+                source=r["source"],
+                quantity=r["quantity"],
+                unit=r["unit"],
+                unit_price=r["unit_price"],
+                amount=r["amount"],
+                category=items_service.category_out(categories[r["category_id"]])
+                if r["category_id"] in categories
+                else None,
+                paid_by=people.get(r["paid_by_user_id"]),
+                spent_at=r["spent_at"],
+                place=r["place"],
+                shared=r["shared"],
+            )
+            for r in rows
+        ],
     )
 
 
