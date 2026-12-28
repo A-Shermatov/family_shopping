@@ -1,7 +1,7 @@
 name: family_shopping
 description: Харид — семейный трекер покупок, услуг и расходов.
 publish_to: none
-version: 0.3.0+4
+version: 0.3.0+5
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
