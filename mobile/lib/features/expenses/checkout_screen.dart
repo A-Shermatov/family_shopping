@@ -13,17 +13,24 @@ import '../../core/widgets/common.dart';
 import '../circles/circles_data.dart';
 import '../items/item_details_sheet.dart';
 import '../items/items_data.dart';
+import '../items/my_list_screen.dart';
 import 'expenses_data.dart';
 import 'line_amount.dart';
 import '../lock/app_lock.dart';
 
 class _Extra {
+  _Extra(this.circleId);
+
+  /// The circle this purchase without a request is written to (for its reports).
+  int circleId;
   final title = TextEditingController();
   final price = TextEditingController();
   bool shared = true;
 
   /// Quantity and price per unit, when entered («Сколько купили»).
   LineAmount? amount;
+
+  bool get isFilled => title.text.trim().isNotEmpty || price.text.trim().isNotEmpty;
 
   void dispose() {
     title.dispose();
@@ -33,6 +40,9 @@ class _Extra {
 
 /// «Оформление покупки»: tick what was bought, add unplanned purchases,
 /// where and when — the rest of my items go back to the shared list.
+///
+/// «Мой список» covers all my family circles, so one trip may make an expense in
+/// several circles: each one gets its own lines, total and category.
 class CheckoutScreen extends ConsumerStatefulWidget {
   const CheckoutScreen({super.key});
 
@@ -47,44 +57,37 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final Map<int, TextEditingController> _prices = {};
 
   /// Quantity, unit and price per unit of the lines where they were entered («Сколько купили»).
-  final Map<int, LineAmount> _amounts = {};
+  final Map<int, LineAmount> _lineAmounts = {};
   final List<_Extra> _extras = [];
   final _place = TextEditingController();
-  final _amount = TextEditingController();
   final _note = TextEditingController();
   DateTime _spentAt = DateTime.now();
-  int? _categoryId;
   XFile? _receipt;
+
+  /// «Итого по чеку» and the category, per circle.
+  final Map<int, TextEditingController> _amounts = {};
+  final Map<int, int> _categoryIds = {};
 
   /// «Кто кому должен»: which lines are split in the circle (default: all but my own wishes).
   final Map<int, bool> _lineShared = {};
 
   bool _sharedItem(Item item) => _lineShared[item.id] ?? !item.isPersonal;
 
-  /// Sum of the ticked lines that will be split.
-  double _sharedSum(List<Item> mine) {
-    var sum = 0.0;
-    for (final item in mine) {
-      if ((_checked[item.id] ?? true) && _sharedItem(item)) sum += parseMoney(_priceFor(item).text) ?? 0;
-    }
-    for (final e in _extras) {
-      if (e.shared) sum += parseMoney(e.price.text) ?? 0;
-    }
-    return sum;
-  }
+  bool _isChecked(Item item) => _checked[item.id] ?? true;
 
-  bool get _amountEdited => _amount.text.trim().isNotEmpty;
+  TextEditingController _amountFor(int circleId) => _amounts.putIfAbsent(circleId, TextEditingController.new);
+
+  bool _amountEdited(int circleId) => (_amounts[circleId]?.text.trim() ?? '').isNotEmpty;
 
   @override
   void dispose() {
-    for (final c in _prices.values) {
+    for (final c in [..._prices.values, ..._amounts.values]) {
       c.dispose();
     }
     for (final e in _extras) {
       e.dispose();
     }
     _place.dispose();
-    _amount.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -100,8 +103,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   TextEditingController _priceFor(Item item) =>
       _prices.putIfAbsent(item.id, () => TextEditingController(text: item.price == null ? '' : formatMoney(item.price, compact: true)));
 
-  LineAmount _amountFor(Item item) =>
-      _amounts[item.id] ??
+  LineAmount _lineAmountFor(Item item) =>
+      _lineAmounts[item.id] ??
       LineAmount(
         quantity: parseMoney(item.quantity),
         unit: item.unit,
@@ -113,7 +116,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final result = await showLineAmountSheet(
       context,
       title: item.title,
-      initial: _amountFor(item),
+      initial: _lineAmountFor(item),
       currency: circle.currency,
       askedQty: parseMoney(item.quantity),
       askedUnit: item.unit,
@@ -121,22 +124,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     );
     if (result == null || !mounted) return;
     setState(() {
-      _amounts[item.id] = result;
+      _lineAmounts[item.id] = result;
       _priceFor(item).text = result.sum == null ? '' : formatMoney(result.sum, compact: true);
     });
   }
 
-  Future<void> _editExtraAmount(Circle circle, _Extra e) async {
+  Future<void> _editExtraAmount(String currency, _Extra x) async {
     final result = await showLineAmountSheet(
       context,
-      title: e.title.text.trim().isEmpty ? 'Без заявки' : e.title.text.trim(),
-      initial: e.amount ?? LineAmount(sum: parseMoney(e.price.text)),
-      currency: circle.currency,
+      title: x.title.text.trim().isEmpty ? 'Без заявки' : x.title.text.trim(),
+      initial: x.amount ?? LineAmount(sum: parseMoney(x.price.text)),
+      currency: currency,
     );
     if (result == null || !mounted) return;
     setState(() {
-      e.amount = result;
-      e.price.text = result.sum == null ? '' : formatMoney(result.sum, compact: true);
+      x.amount = result;
+      x.price.text = result.sum == null ? '' : formatMoney(result.sum, compact: true);
     });
   }
 
@@ -147,10 +150,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     return LineAmount(quantity: a.quantity, unit: a.unit, sum: parseMoney(text), rest: a.rest);
   }
 
-  /// «2 кг × 15 · остаток 1 кг в список» under a line.
-  String? _amountNote(Item item) {
-    final a = _amounts[item.id];
-    final label = (a ?? _amountFor(item)).label;
+  /// «2 кг × 15 · остаток 1 кг вернётся» under a line.
+  String _amountNote(Item item) {
+    final a = _lineAmounts[item.id];
+    final label = (a ?? _lineAmountFor(item)).label;
     final left = a == null ? null : restOf(askedQty: parseMoney(item.quantity), askedUnit: item.unit, qty: a.quantity, unit: a.unit);
     return [
       label ?? 'кол-во и цена за 1',
@@ -159,73 +162,166 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     ].join(' · ');
   }
 
-  double _total(List<Item> mine) {
+  /// Sum of the prices of what was bought for this circle.
+  double _subtotal(int circleId, List<MyEntry> mine, {bool sharedOnly = false}) {
     var sum = 0.0;
-    for (final item in mine) {
-      if (_checked[item.id] ?? true) sum += parseMoney(_priceFor(item).text) ?? 0;
+    for (final e in mine) {
+      if (e.circle.id == circleId && _isChecked(e.item) && (!sharedOnly || _sharedItem(e.item))) {
+        sum += parseMoney(_priceFor(e.item).text) ?? 0;
+      }
     }
-    for (final e in _extras) {
-      sum += parseMoney(e.price.text) ?? 0;
+    for (final x in _extras) {
+      if (x.circleId == circleId && (!sharedOnly || x.shared)) sum += parseMoney(x.price.text) ?? 0;
     }
     return sum;
   }
 
-  Future<void> _submit(Circle circle, List<Item> mine) async {
-    final purchased = [
-      for (final item in mine)
-        if (_checked[item.id] ?? true)
-          {
-            'item_id': item.id,
-            'price': moneyForApi(_priceFor(item).text),
-            ...?_amounts[item.id]?.toJson(),
-            if (circle.trackBalances) 'shared': _sharedItem(item),
-          },
-    ];
-    final extras = [
-      for (final e in _extras)
-        if (e.title.text.trim().isNotEmpty)
-          {
-            'title': e.title.text.trim(),
-            'price': moneyForApi(e.price.text),
-            ...?e.amount?.toJson(),
-            if (circle.trackBalances) 'shared': e.shared,
-          },
-    ];
-    final amount = _amountEdited ? moneyForApi(_amount.text) : null;
-    if (purchased.isEmpty && extras.isEmpty && amount == null) {
+  /// What this circle will be charged: «Итого по чеку» if typed, otherwise the prices.
+  double _payable(int circleId, List<MyEntry> mine) =>
+      _amountEdited(circleId) ? (parseMoney(_amounts[circleId]!.text) ?? 0) : _subtotal(circleId, mine);
+
+  /// Circles something was bought for, in the order of my circles.
+  List<Circle> _boughtCircles(List<Circle> families, List<MyEntry> mine) {
+    final ids = {
+      for (final e in mine)
+        if (_isChecked(e.item)) e.circle.id,
+      for (final x in _extras)
+        if (x.isFilled) x.circleId,
+    };
+    return [for (final c in families) if (ids.contains(c.id)) c];
+  }
+
+  Future<void> _addExtra(List<Circle> families, Circle defaultCircle) async {
+    var circleId = _extras.lastOrNull?.circleId ?? defaultCircle.id;
+    if (families.length > 1) {
+      final picked = await pickCircle(context, families, title: 'Куда записать покупку?', selectedId: circleId);
+      if (picked == null) return;
+      circleId = picked.id;
+    }
+    setState(() => _extras.add(_Extra(circleId)));
+  }
+
+  Future<void> _changeExtraCircle(_Extra x, List<Circle> families) async {
+    final picked = await pickCircle(context, families, title: 'Куда записать покупку?', selectedId: x.circleId);
+    if (picked != null) setState(() => x.circleId = picked.id);
+  }
+
+  Future<void> _pickCategory(int circleId) async {
+    final categories = ref.read(categoriesProvider(circleId)).valueOrNull ?? const <Category>[];
+    final id = await showMenuSheet<int>(
+      context,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final cat in categories) ListTile(title: Text(cat.name), onTap: () => Navigator.pop(ctx, cat.id)),
+        ],
+      ),
+    );
+    if (id != null) setState(() => _categoryIds[circleId] = id);
+  }
+
+  String _categoryName(int circleId) {
+    final categories = ref.watch(categoriesProvider(circleId)).valueOrNull ?? const <Category>[];
+    return categories.where((x) => x.id == _categoryIds[circleId]).map((x) => x.name).firstOrNull ?? 'Не выбрана';
+  }
+
+  Future<void> _submit(List<Circle> families, Circle defaultCircle, List<MyEntry> mine) async {
+    final bought = _boughtCircles(families, mine);
+    final multi = bought.length > 1;
+    // With one circle the single «Итого» and category belong to it (or to the default circle).
+    final main = bought.firstOrNull ?? defaultCircle;
+    final involved = {
+      for (final e in mine) e.circle.id,
+      for (final x in _extras)
+        if (x.title.text.trim().isNotEmpty) x.circleId,
+      main.id,
+    };
+    final groups = <Json>[];
+    for (final circle in families.where((c) => involved.contains(c.id))) {
+      final purchased = [
+        for (final e in mine)
+          if (e.circle.id == circle.id && _isChecked(e.item))
+            {
+              'item_id': e.item.id,
+              'price': moneyForApi(_priceFor(e.item).text),
+              ...?_lineAmounts[e.item.id]?.toJson(),
+              if (circle.trackBalances) 'shared': _sharedItem(e.item),
+            },
+      ];
+      final extras = [
+        for (final x in _extras)
+          if (x.circleId == circle.id && x.title.text.trim().isNotEmpty)
+            {
+              'title': x.title.text.trim(),
+              'price': moneyForApi(x.price.text),
+              ...?x.amount?.toJson(),
+              if (circle.trackBalances) 'shared': x.shared,
+            },
+      ];
+      final ownsTotal = multi ? bought.contains(circle) : circle.id == main.id;
+      final amount = ownsTotal && _amountEdited(circle.id) ? moneyForApi(_amounts[circle.id]!.text) : null;
+      final category = ownsTotal ? _categoryIds[circle.id] : null;
+      if ((purchased.isNotEmpty || extras.isNotEmpty) && amount == null && _subtotal(circle.id, mine) <= 0) {
+        throw ApiError(
+          'validation',
+          multi ? 'Укажите цены позиций или итог по чеку для «${circle.name}»' : 'Укажите цены позиций или общую сумму по чеку',
+        );
+      }
+      groups.add({
+        'circle_id': circle.id,
+        'purchased': purchased,
+        'extra_items': extras,
+        if (amount != null) 'amount': amount,
+        if (category != null) 'category_id': category,
+      });
+    }
+    if (!groups.any((g) => (g['purchased'] as List).isNotEmpty || (g['extra_items'] as List).isNotEmpty || g['amount'] != null)) {
       throw const ApiError('validation', 'Отметьте покупки или укажите сумму');
     }
-    if (amount == null && _total(mine) <= 0) {
-      throw const ApiError('validation', 'Укажите цены позиций или общую сумму по чеку');
-    }
     final place = _place.text.trim();
-    final result = await ref.read(expensesRepositoryProvider).checkout(circle.id, {
-      'purchased': purchased,
-      'extra_items': extras,
-      if (amount != null) 'amount': amount,
+    final common = {
       'spent_at': _spentAt.toUtc().toIso8601String(),
       if (place.isNotEmpty) 'place': place,
-      if (_categoryId != null) 'category_id': _categoryId,
       if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
-    });
+    };
+    final repo = ref.read(expensesRepositoryProvider);
+    final List<(int, Expense)> expenses;
+    final List<int> returned;
+    if (groups.length == 1) {
+      // One circle: the circle's own checkout, as before.
+      final g = groups.single;
+      final circleId = g.remove('circle_id') as int;
+      final r = await repo.checkout(circleId, {...g, ...common});
+      expenses = [(circleId, r.expense)];
+      returned = r.returnedIds;
+    } else {
+      final r = await repo.checkoutMany({'groups': groups, ...common});
+      expenses = [for (final e in r.expenses) (e.circleId ?? main.id, e)];
+      returned = r.returnedIds;
+    }
     await _rememberPlace(place);
     if (_receipt != null) {
-      try {
-        await ref.read(expensesRepositoryProvider).uploadReceipt(circle.id, result.expense.id, _receipt!.path);
-      } catch (e) {
-        showMessage('Расход сохранён, но чек не загрузился: ${ApiError.from(e).message}');
+      // The same photo goes to every expense of this trip.
+      for (final (circleId, expense) in expenses) {
+        try {
+          await repo.uploadReceipt(circleId, expense.id, _receipt!.path);
+        } catch (e) {
+          showMessage('Расход сохранён, но чек не загрузился: ${ApiError.from(e).message}');
+          break;
+        }
       }
     }
-    invalidateItems(ref, circle.id);
+    for (final c in families) {
+      invalidateItems(ref, c.id);
+    }
     ref.invalidate(expensesListProvider);
     ref.invalidate(reportSummaryProvider);
     // Rests kept from partial purchases go back too (my own wishes stay mine).
-    final returned = result.returnedIds.length +
-        mine.where((i) => !i.isPersonal && (_checked[i.id] ?? true) && _amounts[i.id]?.rest == RestChoice.keep).length;
-    showMessage(
-      'Расход ${formatMoney(result.expense.amount)} ${currencyLabel(result.expense.currency)} проведён'
-      '${returned > 0 ? '. В общий список вернулось: $returned' : ''}',
-    );
+    final backCount = returned.length +
+        mine.where((e) => !e.item.isPersonal && _isChecked(e.item) && _lineAmounts[e.item.id]?.rest == RestChoice.keep).length;
+    final back = backCount > 0 ? '. В общий список вернулось: $backCount' : '';
+    final sums = expenses.map((x) => '${formatMoney(x.$2.amount)} ${currencyLabel(x.$2.currency)}').join(', ');
+    showMessage(expenses.length == 1 ? 'Расход $sums проведён$back' : 'Проведено расходов: ${expenses.length} ($sums)$back');
     if (mounted) context.pop();
   }
 
@@ -248,21 +344,47 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     if (file != null) setState(() => _receipt = file);
   }
 
+  Widget _totalField(int circleId, String cur, double hint) => SizedBox(
+        width: 140,
+        child: TextField(
+          controller: _amountFor(circleId),
+          textAlign: TextAlign.right,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,  ]'))],
+          onChanged: (_) => setState(() {}),
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          decoration: InputDecoration(suffixText: cur, isDense: true, hintText: hint > 0 ? formatMoney(hint) : '0'),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final circle = ref.watch(circleProvider);
-    final mineAsync = ref.watch(myItemsProvider(circle.id));
-    final mine = (mineAsync.valueOrNull ?? const <Item>[]).where((i) => i.status == 'assigned').toList();
-    final categories = ref.watch(categoriesProvider(circle.id)).valueOrNull ?? const <Category>[];
-    final returning = mine.where((i) => !(_checked[i.id] ?? true) && !i.isPersonal).toList();
-    final total = _total(mine);
-    final cur = currencyLabel(circle.currency);
-    final payable = _amountEdited ? (parseMoney(_amount.text) ?? 0) : total;
+    final current = ref.watch(circleProvider);
+    final familiesAsync = ref.watch(familyCirclesProvider);
+    final families = familiesAsync.valueOrNull ?? [if (!current.isPersonal) current];
+    final defaultCircle = families.firstWhere((x) => x.id == current.id, orElse: () => families.firstOrNull ?? current);
+    final byId = {for (final x in families) x.id: x};
+    final mineAsync = ref.watch(myAllItemsProvider);
+    final mine = (mineAsync.valueOrNull ?? const <MyEntry>[]).where((e) => e.item.status == 'assigned').toList();
+    final returning = [for (final e in mine) if (!_isChecked(e.item) && !e.item.isPersonal) e.item];
+    final bought = _boughtCircles(families, mine);
+    final multi = bought.length > 1;
+    final main = bought.firstOrNull ?? defaultCircle;
+    final showCircle = families.length > 1;
+    final currencies = {for (final e in mine) e.circle.currency, for (final x in _extras) byId[x.circleId]?.currency ?? main.currency, main.currency};
+    final cur = currencyLabel(main.currency);
+    final oneCurrency = currencies.length == 1;
+    final payable = [for (final b in bought) _payable(b.id, mine)].fold<double>(0, (s, v) => s + v);
+    final splitting = [for (final b in bought.isEmpty ? [main] : bought) if (b.trackBalances) b];
+    // Categories of the circles in play, loaded ahead of the category menus.
+    for (final b in bought.isEmpty ? [main] : bought) {
+      ref.watch(categoriesProvider(b.id));
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('Оформление покупки')),
-      body: mineAsync.isLoading && !mineAsync.hasValue
+      body: (mineAsync.isLoading && !mineAsync.hasValue) || (familiesAsync.isLoading && !familiesAsync.hasValue)
           ? const LoadingView()
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
@@ -295,61 +417,87 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SectionLabel('Что купили', trailing: Text('сумма, $cur', style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w700))),
+                      SectionLabel(
+                        'Что купили',
+                        trailing: Text(oneCurrency ? 'сумма, $cur' : 'сумма', style: TextStyle(color: c.muted, fontSize: 12, fontWeight: FontWeight.w700)),
+                      ),
                       if (mine.isEmpty)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Text('В «Моём списке» ничего нет — добавьте купленное ниже.', style: TextStyle(color: c.muted)),
                         ),
-                      for (final item in mine)
+                      for (final e in mine)
                         _LineRow(
-                          checked: _checked[item.id] ?? true,
-                          title: item.title,
-                          tag: item.isPersonal ? 'моя хотелка' : 'из общего списка',
-                          tagColor: item.isPersonal ? c.carryInk : c.muted,
-                          amount: _amountNote(item),
-                          price: _priceFor(item),
-                          shared: circle.trackBalances ? _sharedItem(item) : null,
-                          onShared: () => setState(() => _lineShared[item.id] = !_sharedItem(item)),
-                          onToggle: () => setState(() => _checked[item.id] = !(_checked[item.id] ?? true)),
-                          onOpen: () => _editAmount(circle, item),
-                          onDetails: () => showItemDetails(context, circle, item, allowEdit: false),
+                          checked: _isChecked(e.item),
+                          title: e.item.title,
+                          tag: [
+                            e.item.isPersonal ? 'моя хотелка' : 'из общего списка',
+                            if (showCircle) e.circle.name,
+                          ].join(' · '),
+                          tagColor: e.item.isPersonal ? c.carryInk : c.muted,
+                          amount: _amountNote(e.item),
+                          price: _priceFor(e.item),
+                          shared: e.circle.trackBalances ? _sharedItem(e.item) : null,
+                          onShared: () => setState(() => _lineShared[e.item.id] = !_sharedItem(e.item)),
+                          onToggle: () => setState(() => _checked[e.item.id] = !_isChecked(e.item)),
+                          onOpen: () => _editAmount(e.circle, e.item),
+                          onDetails: () => showItemDetails(context, e.circle, e.item, allowEdit: false),
                           onChanged: () => setState(() {
-                            final a = _afterSumTyped(_amounts[item.id], _priceFor(item).text);
-                            if (a != null) _amounts[item.id] = a;
+                            final a = _afterSumTyped(_lineAmounts[e.item.id], _priceFor(e.item).text);
+                            if (a != null) _lineAmounts[e.item.id] = a;
                           }),
                         ),
-                      for (final e in _extras)
+                      for (final x in _extras)
                         Padding(
+                          key: ObjectKey(x),
                           padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: x.title,
+                                      onChanged: (_) => setState(() {}),
+                                      decoration: const InputDecoration(hintText: 'Что купили без заявки', isDense: true),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    width: 84,
+                                    child: _PriceField(
+                                      controller: x.price,
+                                      onChanged: () => setState(() => x.amount = _afterSumTyped(x.amount, x.price.text)),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Убрать',
+                                    onPressed: () => setState(() {
+                                      _extras.remove(x);
+                                      x.dispose();
+                                    }),
+                                    icon: const Icon(Icons.close_rounded),
+                                  ),
+                                ],
+                              ),
+                              Wrap(
+                                  spacing: 0,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
-                                    TextField(controller: e.title, decoration: const InputDecoration(hintText: 'Что купили без заявки', isDense: true)),
-                                    _AmountLink(text: e.amount?.label ?? 'кол-во и цена за 1', onTap: () => _editExtraAmount(circle, e)),
+                                    _AmountLink(
+                                      text: x.amount?.label ?? 'кол-во и цена за 1',
+                                      onTap: () => _editExtraAmount(byId[x.circleId]?.currency ?? main.currency, x),
+                                    ),
+                                    if (showCircle)
+                                      _CircleChip(
+                                        name: byId[x.circleId]?.name ?? 'Круг',
+                                        onTap: () => _changeExtraCircle(x, families),
+                                      ),
+                                    if (byId[x.circleId]?.trackBalances ?? false)
+                                      _ShareToggle(shared: x.shared, onTap: () => setState(() => x.shared = !x.shared)),
                                   ],
                                 ),
-                              ),
-                              if (circle.trackBalances) _ShareToggle(shared: e.shared, onTap: () => setState(() => e.shared = !e.shared)),
-                              const SizedBox(width: 8),
-                              SizedBox(
-                                width: 84,
-                                child: _PriceField(
-                                  controller: e.price,
-                                  onChanged: () => setState(() => e.amount = _afterSumTyped(e.amount, e.price.text)),
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Убрать',
-                                onPressed: () => setState(() {
-                                  _extras.remove(e);
-                                  e.dispose();
-                                }),
-                                icon: const Icon(Icons.close_rounded),
-                              ),
                             ],
                           ),
                         ),
@@ -361,29 +509,49 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           minimumSize: const Size.fromHeight(44),
                         ),
-                        onPressed: () => setState(() => _extras.add(_Extra())),
+                        onPressed: () => _addExtra(families, defaultCircle),
                         icon: const Icon(Icons.add_rounded),
                         label: const Text('Добавить купленное без заявки', style: TextStyle(fontWeight: FontWeight.w800)),
                       ),
                       const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Text('Итого по чеку', style: TextStyle(color: c.muted, fontWeight: FontWeight.w700)),
-                          const Spacer(),
-                          SizedBox(
-                            width: 140,
-                            child: TextField(
-                              controller: _amount,
-                              textAlign: TextAlign.right,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,  ]'))],
-                              onChanged: (_) => setState(() {}),
-                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                              decoration: InputDecoration(suffixText: cur, isDense: true, hintText: total > 0 ? formatMoney(total) : '0'),
+                      if (!multi)
+                        Row(
+                          children: [
+                            Text('Итого по чеку', style: TextStyle(color: c.muted, fontWeight: FontWeight.w700)),
+                            const Spacer(),
+                            _totalField(main.id, cur, _subtotal(main.id, mine)),
+                          ],
+                        )
+                      else ...[
+                        Text('Итого по кругам', style: TextStyle(color: c.muted, fontWeight: FontWeight.w700)),
+                        for (final b in bought)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(b.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+                                      InkWell(
+                                        onTap: () => _pickCategory(b.id),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(vertical: 2),
+                                          child: Text(
+                                            'Категория: ${_categoryName(b.id)}',
+                                            style: TextStyle(color: c.accInk, fontSize: 12.5, fontWeight: FontWeight.w700),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                _totalField(b.id, currencyLabel(b.currency), _subtotal(b.id, mine)),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -410,26 +578,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 Row(
                   children: [
                     Expanded(child: _MetaButton(label: 'Когда', value: formatDay(_spentAt), onTap: _pickDate)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _MetaButton(
-                        label: 'Категория',
-                        value: categories.where((x) => x.id == _categoryId).map((x) => x.name).firstOrNull ?? 'Не выбрана',
-                        onTap: () async {
-                          final id = await showMenuSheet<int>(
-      context,
-                            builder: (ctx) => Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (final cat in categories)
-                                  ListTile(title: Text(cat.name), onTap: () => Navigator.pop(ctx, cat.id)),
-                              ],
-                            ),
-                          );
-                          if (id != null) setState(() => _categoryId = id);
-                        },
+                    if (!multi) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _MetaButton(label: 'Категория', value: _categoryName(main.id), onTap: () => _pickCategory(main.id)),
                       ),
-                    ),
+                    ],
                     const SizedBox(width: 8),
                     Expanded(
                       child: _MetaButton(
@@ -442,7 +596,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 ),
                 const SizedBox(height: 10),
                 TextField(controller: _note, decoration: const InputDecoration(labelText: 'Комментарий (необязательно)')),
-                if (circle.trackBalances) ...[
+                if (splitting.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -453,8 +607,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Делим в круге: ${formatMoney(_sharedSum(mine), compact: true)} $cur. '
-                            'Кнопкой у позиции переключайте «делим / себе».',
+                            [
+                              for (final b in splitting)
+                                '${multi ? 'Делим в «${b.name}»' : 'Делим в круге'}: '
+                                    '${formatMoney(_sharedPart(b.id, mine), compact: true)} ${currencyLabel(b.currency)}.',
+                              'Кнопкой у позиции переключайте «делим / себе».',
+                            ].join(' '),
                             style: TextStyle(color: context.colors.text, fontSize: 12.5, fontWeight: FontWeight.w600),
                           ),
                         ),
@@ -467,9 +625,41 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         child: BusyButton(
-          label: payable > 0 ? 'Провести расход · ${formatMoney(payable)} $cur' : 'Провести расход',
-          onPressed: () => _submit(circle, mine),
+          label: !multi
+              ? (_payable(main.id, mine) > 0 ? 'Провести расход · ${formatMoney(_payable(main.id, mine))} $cur' : 'Провести расход')
+              : oneCurrency && payable > 0
+                  ? 'Провести расходы · ${formatMoney(payable)} $cur'
+                  : 'Провести расходы: ${bought.length}',
+          onPressed: () => _submit(families, defaultCircle, mine),
         ),
+      ),
+    );
+  }
+
+  /// How much of this circle's part is split («кто кому должен»).
+  double _sharedPart(int circleId, List<MyEntry> mine) => _subtotal(circleId, mine, sharedOnly: true);
+}
+
+/// Which circle a purchase without a request goes to.
+class _CircleChip extends StatelessWidget {
+  const _CircleChip({required this.name, required this.onTap});
+
+  final String name;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Tooltip(
+      message: 'Круг, в отчёты которого попадёт покупка',
+      child: ActionChip(
+        visualDensity: VisualDensity.compact,
+        padding: EdgeInsets.zero,
+        avatar: Icon(Icons.group_outlined, size: 16, color: c.text),
+        label: Text('в «$name»', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.text)),
+        backgroundColor: c.sunk,
+        side: BorderSide.none,
+        onPressed: onTap,
       ),
     );
   }

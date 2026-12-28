@@ -248,3 +248,32 @@ async def test_prices_above_the_receipt_are_scaled_to_it(make_user):
     body = r.json()
     assert body["total"] == "90.00"
     assert sorted(x["amount"] for x in body["items"]) == ["36.00", "54.00"]
+
+
+async def test_one_trip_over_several_circles_takes_quantity_and_rest(make_user):
+    owner = await make_user("Мама")
+    me = await make_user("Сын")
+    family = await circle_with_members(owner, me, name="Семья")
+    work = await circle_with_members(owner, me, name="Работа")
+    meat = await _add(owner, family, "Мясо", quantity="2", unit="кг")
+    tea = await _add(owner, work, "Чай", quantity="3", unit="уп")
+    await _claim_all(me, family)
+    await _claim_all(me, work)
+
+    r = await me.post(
+        "/me/checkout",
+        json={
+            "groups": [
+                {"circle_id": family, "purchased": [{"item_id": meat["id"], "quantity": "2", "unit_price": "80"}]},
+                {
+                    "circle_id": work,
+                    "purchased": [{"item_id": tea["id"], "quantity": "1", "unit_price": "15", "rest": "keep"}],
+                },
+            ]
+        },
+    )
+    assert r.status_code == 201, r.text
+    assert sorted(e["amount"] for e in r.json()["expenses"]) == ["15.00", "160.00"]
+    r = await owner.get(f"/circles/{work}/items")
+    rest = [i for i in r.json()["items"] if i["status"] == "open"]
+    assert [(i["title"], i["quantity"]) for i in rest] == [("Чай", "2.000")]

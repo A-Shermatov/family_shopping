@@ -66,7 +66,8 @@ final myItemsEverywhereProvider = Provider.autoDispose<MyItemsEverywhere>((ref) 
   return MyItemsEverywhere(groups, loading: loading, error: error);
 });
 
-/// «Мой список»: what I took from the shared lists of all my circles plus my own wishes.
+/// «Мой список»: what I took from the shared lists of all my circles plus my own wishes,
+/// grouped by circle; one checkout covers them all.
 class MyListScreen extends ConsumerWidget {
   const MyListScreen({super.key});
 
@@ -88,43 +89,15 @@ class MyListScreen extends ConsumerWidget {
     ]);
   }
 
-  /// Checkout works inside one circle: with items in several, ask which one first.
-  Future<void> _checkout(BuildContext context, WidgetRef ref, List<MyCircleItems> groups) async {
-    final current = ref.read(circleProvider);
-    Circle? target;
-    if (groups.isEmpty || (groups.length == 1 && groups.first.circle.id == current.id)) {
-      target = current;
-    } else if (groups.length == 1) {
-      target = groups.first.circle;
-    } else {
-      target = await showModalBottomSheet<Circle>(
-        context: context,
-        showDragHandle: true,
-        builder: (context) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text('В каком круге оформить расход?', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              ),
-              for (final g in groups)
-                ListTile(
-                  leading: const Icon(Icons.groups_2_outlined),
-                  title: Text(g.circle.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text('${g.all.length} ${plural(g.all.length, 'позиция', 'позиции', 'позиций')}'),
-                  onTap: () => Navigator.pop(context, g.circle),
-                ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      );
+  /// «Себе»: with several circles, first which circle the wish belongs to.
+  Future<void> _addOwn(BuildContext context, List<Circle> families, Circle current) async {
+    var circle = families.isEmpty ? current : families.firstWhere((x) => x.id == current.id, orElse: () => families.first);
+    if (families.length > 1) {
+      final picked = await pickCircle(context, families, title: 'Себе в список — какой круг?', selectedId: circle.id);
+      if (picked == null) return;
+      circle = picked;
     }
-    if (target == null || !context.mounted) return;
-    if (target.id != current.id) await ref.read(currentCircleIdProvider.notifier).select(target.id);
-    if (context.mounted) context.push('/checkout');
+    if (context.mounted) await showItemSheet(context, circle, personal: true);
   }
 
   @override
@@ -132,6 +105,7 @@ class MyListScreen extends ConsumerWidget {
     final c = context.colors;
     final circle = ref.watch(circleProvider);
     final mine = ref.watch(myItemsEverywhereProvider);
+    final families = ref.watch(familyCirclesProvider).valueOrNull ?? [circle];
     final groups = mine.groups;
     final all = [for (final g in groups) ...g.all];
     final several = groups.length > 1;
@@ -214,7 +188,7 @@ class MyListScreen extends ConsumerWidget {
                           minimumSize: const Size(0, 42),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
-                        onPressed: () => showItemSheet(context, circle, personal: true),
+                        onPressed: () => _addOwn(context, families, circle),
                         icon: const Icon(Icons.add_rounded, size: 18),
                         label: const Text('Себе', style: TextStyle(fontWeight: FontWeight.w800)),
                       ),
@@ -253,7 +227,8 @@ class MyListScreen extends ConsumerWidget {
               right: 16,
               bottom: bottomClearance(context) + 12,
               child: FilledButton.icon(
-                onPressed: () => _checkout(context, ref, groups),
+                // One checkout covers all circles: a total and a category per circle there.
+                onPressed: () => context.push('/checkout'),
                 icon: const Icon(Icons.check_rounded),
                 label: Text(
                   all.isEmpty
@@ -269,4 +244,29 @@ class MyListScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A list of circles to choose one from (none chosen: null).
+Future<Circle?> pickCircle(BuildContext context, List<Circle> circles, {required String title, int? selectedId}) {
+  return showMenuSheet<Circle>(
+    context,
+    builder: (ctx) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+          child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+        ),
+        for (final circle in circles)
+          ListTile(
+            leading: const Icon(Icons.group_outlined),
+            title: Text(circle.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(currencyLabel(circle.currency)),
+            trailing: circle.id == selectedId ? const Icon(Icons.check_rounded) : null,
+            onTap: () => Navigator.pop(ctx, circle),
+          ),
+      ],
+    ),
+  );
 }
