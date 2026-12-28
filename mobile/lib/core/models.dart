@@ -336,18 +336,140 @@ class Item {
 }
 
 class ExpenseLine {
-  const ExpenseLine({required this.itemId, required this.title, required this.source, this.amount});
+  const ExpenseLine({
+    required this.itemId,
+    required this.title,
+    required this.source,
+    this.amount,
+    this.itemType = 'product',
+    this.quantity,
+    this.unit,
+    this.unitPrice,
+    this.category,
+    this.shared = true,
+  });
 
   final int itemId;
   final String title;
   final String source;
   final String? amount;
+  final String itemType;
+  final String? quantity;
+  final String? unit;
+  final String? unitPrice;
+  final Category? category;
+  final bool shared;
+
+  /// «1,5 кг × 90» / «1,5 кг» / null.
+  String? get amountText => quantityText(quantity, unit, unitPrice);
 
   factory ExpenseLine.fromJson(Json j) => ExpenseLine(
         itemId: j['item_id'] as int,
         title: j['title'] as String,
         source: j['source'] as String,
         amount: j['amount'] as String?,
+        itemType: j['item_type'] as String? ?? 'product',
+        quantity: j['quantity']?.toString(),
+        unit: j['unit'] as String?,
+        unitPrice: j['unit_price'] as String?,
+        category: Category.maybe(j['category']),
+        shared: j['shared'] as bool? ?? true,
+      );
+}
+
+/// «1,5 кг × 90» when a price per unit is known, «1,5 кг» when only the quantity, null when neither.
+String? quantityText(String? quantity, String? unit, String? unitPrice) {
+  final q = formatQuantity(quantity);
+  final u = unit == null || unit.trim().isEmpty ? 'шт' : unit.trim();
+  if (q.isEmpty) return unitPrice == null ? null : '${formatMoney(unitPrice, compact: true)} за 1 $u';
+  return unitPrice == null ? '$q $u' : '$q $u × ${formatMoney(unitPrice, compact: true)}';
+}
+
+/// One line of «Что купили»: a bought item, an expense without items or the rest of a receipt.
+class PurchaseRow {
+  const PurchaseRow({
+    required this.kind,
+    required this.expenseId,
+    required this.title,
+    required this.spentAt,
+    required this.shared,
+    this.itemId,
+    this.itemType,
+    this.source,
+    this.quantity,
+    this.unit,
+    this.unitPrice,
+    this.amount,
+    this.category,
+    this.paidBy,
+    this.place,
+  });
+
+  /// item / expense / rest
+  final String kind;
+  final int expenseId;
+  final int? itemId;
+  final String title;
+  final String? itemType;
+  final String? source;
+  final String? quantity;
+  final String? unit;
+  final String? unitPrice;
+
+  /// null: no price on this item (it is inside the receipt's rest).
+  final String? amount;
+  final Category? category;
+  final Person? paidBy;
+  final DateTime spentAt;
+  final String? place;
+  final bool shared;
+
+  bool get isRest => kind == 'rest';
+  String? get amountText => quantityText(quantity, unit, unitPrice);
+
+  factory PurchaseRow.fromJson(Json j) => PurchaseRow(
+        kind: j['kind'] as String,
+        expenseId: j['expense_id'] as int,
+        itemId: j['item_id'] as int?,
+        title: j['title'] as String,
+        itemType: j['item_type'] as String?,
+        source: j['source'] as String?,
+        quantity: j['quantity']?.toString(),
+        unit: j['unit'] as String?,
+        unitPrice: j['unit_price'] as String?,
+        amount: j['amount'] as String?,
+        category: Category.maybe(j['category']),
+        paidBy: Person.maybe(j['paid_by']),
+        spentAt: parseDate(j['spent_at'])!,
+        place: j['place'] as String?,
+        shared: j['shared'] as bool? ?? true,
+      );
+}
+
+class Purchases {
+  const Purchases({
+    required this.currency,
+    required this.total,
+    required this.count,
+    required this.unpriced,
+    required this.truncated,
+    required this.items,
+  });
+
+  final String currency;
+  final String total;
+  final int count;
+  final int unpriced;
+  final bool truncated;
+  final List<PurchaseRow> items;
+
+  factory Purchases.fromJson(Json j) => Purchases(
+        currency: j['currency'] as String,
+        total: j['total'] as String,
+        count: j['count'] as int,
+        unpriced: j['unpriced'] as int,
+        truncated: j['truncated'] as bool? ?? false,
+        items: [for (final r in (j['items'] as List).cast<Json>()) PurchaseRow.fromJson(r)],
       );
 }
 
@@ -405,8 +527,10 @@ class Expense {
 }
 
 class Total {
-  const Total({required this.label, required this.total, required this.count, this.color, this.person});
+  const Total({required this.label, required this.total, required this.count, this.color, this.person, this.id});
 
+  /// The category's id (null — «Без категории») in «По категориям».
+  final int? id;
   final String label;
   final String total;
   final int count;
@@ -448,7 +572,13 @@ class ReportSummary {
       unspecified: type['unspecified'] as String,
       byCategory: [
         for (final c in (j['by_category'] as List).cast<Json>())
-          Total(label: c['name'] as String, total: c['total'] as String, count: c['count'] as int, color: c['color'] as String?),
+          Total(
+            id: c['category_id'] as int?,
+            label: c['name'] as String,
+            total: c['total'] as String,
+            count: c['count'] as int,
+            color: c['color'] as String?,
+          ),
       ],
       byMember: [
         for (final m in (j['by_member'] as List).cast<Json>())

@@ -338,8 +338,89 @@ async def lock_my_assigned(conn: aiomysql.Connection, circle_id: int, user_id: i
     return await repo.lock_assigned_to(conn, circle_id, user_id)
 
 
-async def mark_purchased(conn: aiomysql.Connection, prices: list[tuple[int, Decimal | None]], user_id: int) -> None:
-    await repo.mark_purchased(conn, prices, user_id)
+def _unit_key(unit: str | None) -> str:
+    return (unit or "").strip().lower().rstrip(".")
+
+
+def rest_of(
+    asked_qty: Decimal | None, asked_unit: str | None, bought_qty: Decimal | None, bought_unit: str | None
+) -> Decimal | None:
+    """What is left of a request after a partial purchase, or None when nothing is left or it can't be told.
+
+    Only the same unit can be compared («2 кг» and «1,5 кг»); an empty unit on the purchase means the request's unit.
+    """
+    if asked_qty is None or bought_qty is None:
+        return None
+    if bought_unit is not None and _unit_key(bought_unit) != _unit_key(asked_unit):
+        return None
+    left = Decimal(asked_qty) - Decimal(bought_qty)
+    return left if left > 0 else None
+
+
+async def mark_bought(conn: aiomysql.Connection, lines: list[dict[str, Any]], user_id: int) -> list[int]:
+    """Checkout: the ticked items become ``purchased`` with what was actually bought.
+
+    Each line: item_id, price (sum), quantity, unit, unit_price, rest. The items must already be
+    locked (``lock_my_assigned``). With ``rest = "keep"`` and less bought than asked, the rest stays
+    on the list as its own item: a shared request goes back to the shared list, my own wish stays mine.
+    Returns the ids of those rest items.
+    """
+    if not lines:
+        return []
+    rows = {r["id"]: r for r in await repo.get_items(conn, [ln["item_id"] for ln in lines])}
+    updates: list[dict[str, Any]] = []
+    rest_ids: list[int] = []
+    for ln in lines:
+        item = rows[ln["item_id"]]
+        quantity = ln.get("quantity")
+        unit = ln.get("unit") or (item["unit"] if quantity is not None else None)
+        price = ln.get("price")
+        unit_price = ln.get("unit_price")
+        if price is None and quantity is not None and item["unit_price"] is not None and unit_price is None:
+            # Bought another amount at the asked unit price: the stored sum follows the amount.
+            price = _line_price(item["unit_price"], quantity)
+        left = rest_of(item["quantity"], item["unit"], quantity, ln.get("unit"))
+        if ln.get("rest") == "keep":
+            if left is None:
+                raise BadRequest(
+                    "Остаток можно оставить, только если купили меньше, чем просили, в тех же единицах",
+                    code="rest_not_applicable",
+                    details={"item_id": item["id"]},
+                )
+            rest_ids.append(await _create_rest(conn, item, left, user_id))
+        updates.append({"id": item["id"], "price": price, "quantity": quantity, "unit": unit, "unit_price": unit_price})
+    await repo.mark_bought(conn, updates, user_id)
+    return rest_ids
+
+
+async def _create_rest(conn: aiomysql.Connection, item: dict[str, Any], left: Decimal, user_id: int) -> int:
+    """The part of a request that wasn't bought: same title, category and day, the remaining amount."""
+    data: dict[str, Any] = {
+        key: item[key]
+        for key in (
+            "circle_id",
+            "title",
+            "item_type",
+            "unit",
+            "category_id",
+            "note",
+            "is_urgent",
+            "unit_price",
+            "preferred_place",
+            "created_by",
+            "created_at",
+        )
+    }
+    data |= {
+        "quantity": left,
+        "price": _line_price(item["unit_price"], left),
+        "carry_over_count": item["carry_over_count"] + 1,
+    }
+    if item["source"] == "personal":
+        data |= {"source": "personal", "status": "assigned", "assignee_id": user_id, "assigned_at": utcnow()}
+    else:
+        data |= {"source": "request", "status": "open"}
+    return await repo.create_item(conn, data)
 
 
 async def return_unbought(conn: aiomysql.Connection, item_ids: list[int]) -> None:

@@ -1,4 +1,3 @@
-from decimal import Decimal
 from typing import Any
 
 import aiomysql
@@ -217,12 +216,27 @@ async def return_to_pool(conn: aiomysql.Connection, item_ids: list[int], carry_o
     )
 
 
-async def mark_purchased(conn: aiomysql.Connection, prices: list[tuple[int, Decimal | None]], user_id: int) -> None:
+async def mark_bought(conn: aiomysql.Connection, lines: list[dict[str, Any]], user_id: int) -> None:
+    """purchased + what was actually bought. A new sum without a unit price drops the old unit price."""
     await execute_many(
         conn,
         "UPDATE items SET status = 'purchased', purchased_at = NOW(6), assignee_id = %s, "
-        "price = COALESCE(%s, price), unit_price = IF(%s IS NULL, unit_price, NULL) WHERE id = %s",
-        [(user_id, price, price, item_id) for item_id, price in prices],
+        "price = COALESCE(%s, price), quantity = COALESCE(%s, quantity), unit = COALESCE(%s, unit), "
+        "unit_price = CASE WHEN %s IS NOT NULL THEN %s WHEN %s IS NOT NULL THEN NULL ELSE unit_price END "
+        "WHERE id = %s",
+        [
+            (
+                user_id,
+                ln["price"],
+                ln["quantity"],
+                ln["unit"],
+                ln["unit_price"],
+                ln["unit_price"],
+                ln["price"],
+                ln["id"],
+            )
+            for ln in lines
+        ],
     )
 
 

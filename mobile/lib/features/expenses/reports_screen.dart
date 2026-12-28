@@ -18,6 +18,7 @@ import '../items/items_data.dart';
 import '../lock/app_lock.dart';
 import '../personal/my_report_screen.dart';
 import 'expenses_data.dart';
+import 'purchases_view.dart';
 
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
@@ -28,6 +29,9 @@ class ReportsScreen extends ConsumerStatefulWidget {
 
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   ReportRange _range = ReportRange.of(ReportPeriod.month);
+
+  /// The list under the summary: receipts or every bought item («Что купили»).
+  bool _items = false;
 
   Future<void> _pickRange() async {
     final picked = await showDateRangePicker(
@@ -79,6 +83,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ref.invalidate(budgetProvider(circle.id));
             ref.invalidate(reportSummaryProvider((circle.id, _range)));
             ref.invalidate(expensesListProvider((circle.id, _range)));
+            ref.invalidate(purchasesProvider);
           },
           child: ListView(
             padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance(context) + 32),
@@ -129,7 +134,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ),
               if (circle.canViewReports) _BudgetCard(circle: circle),
               if (circle.canViewReports)
-                _Summary(circleId: circle.id, range: _range, label: _rangeLabel, cur: cur)
+                _Summary(circle: circle, range: _range, label: _rangeLabel, cur: cur)
               else
                 CardBox(
                   color: c.sunk,
@@ -138,8 +143,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     style: TextStyle(color: c.muted),
                   ),
                 ),
-              const SectionLabel('Расходы'),
-              _ExpensesList(circle: circle, range: _range),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(color: c.sunk, borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
+                child: Row(
+                  children: [
+                    Expanded(child: _Seg(label: 'Чеки', selected: !_items, onTap: () => setState(() => _items = false))),
+                    Expanded(child: _Seg(label: 'Что купили', selected: _items, onTap: () => setState(() => _items = true))),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (_items) PurchasesList(key: ValueKey(_range), circle: circle, range: _range) else _ExpensesList(circle: circle, range: _range),
             ],
           ),
         ),
@@ -149,9 +165,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 }
 
 class _Summary extends ConsumerWidget {
-  const _Summary({required this.circleId, required this.range, required this.label, required this.cur});
+  const _Summary({required this.circle, required this.range, required this.label, required this.cur});
 
-  final int circleId;
+  final Circle circle;
+  int get circleId => circle.id;
   final ReportRange range;
   final String label;
   final String cur;
@@ -220,28 +237,55 @@ class _Summary extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Text('По категориям', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    Text('Нажмите на категорию, чтобы увидеть, что купили', style: TextStyle(color: c.muted, fontSize: 12)),
                     const SizedBox(height: 8),
-                    for (final (i, x) in r.byCategory.indexed) ...[
-                      Row(
-                        children: [
-                          Container(width: 9, height: 9, decoration: BoxDecoration(color: palette[i % palette.length], borderRadius: BorderRadius.circular(3))),
-                          const SizedBox(width: 7),
-                          Expanded(child: Text(x.label, style: const TextStyle(fontWeight: FontWeight.w600))),
-                          Text(formatMoney(x.total, compact: true), style: const TextStyle(fontWeight: FontWeight.w800)),
-                        ],
-                      ),
-                      const SizedBox(height: 5),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: (parseMoney(x.total) ?? 0) / maxCat,
-                          minHeight: 7,
-                          backgroundColor: c.sunk,
-                          color: palette[i % palette.length],
+                    for (final (i, x) in r.byCategory.indexed)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => pushOverMenu<void>(
+                          context,
+                          (_) => PurchasesScreen(
+                            title: x.label,
+                            subtitle: '$label · ${formatMoney(x.total, compact: true)} $cur',
+                            circle: circle,
+                            range: range,
+                            base: x.id == null ? const PurchaseFilter(uncategorized: true) : PurchaseFilter(categoryId: x.id),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 2, bottom: 9),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                      width: 9,
+                                      height: 9,
+                                      decoration: BoxDecoration(color: palette[i % palette.length], borderRadius: BorderRadius.circular(3))),
+                                  const SizedBox(width: 7),
+                                  Expanded(child: Text(x.label, style: const TextStyle(fontWeight: FontWeight.w600))),
+                                  Text(
+                                    '${_pct(parseMoney(x.total) ?? 0, total)} · ',
+                                    style: TextStyle(color: c.muted, fontWeight: FontWeight.w600, fontSize: 12.5),
+                                  ),
+                                  Text(formatMoney(x.total, compact: true), style: const TextStyle(fontWeight: FontWeight.w800)),
+                                  Icon(Icons.chevron_right_rounded, size: 18, color: c.muted),
+                                ],
+                              ),
+                              const SizedBox(height: 5),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: LinearProgressIndicator(
+                                  value: (parseMoney(x.total) ?? 0) / maxCat,
+                                  minHeight: 7,
+                                  backgroundColor: c.sunk,
+                                  color: palette[i % palette.length],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 9),
-                    ],
                   ],
                 ),
               ),
@@ -289,15 +333,33 @@ class _Summary extends ConsumerWidget {
                       runSpacing: 12,
                       children: [
                         for (final m in r.byMember)
-                          SizedBox(
-                            width: 72,
-                            child: Column(
-                              children: [
-                                Avatar(letter: m.person?.initial ?? '?', size: 38, seed: m.person?.id ?? 0),
-                                const SizedBox(height: 4),
-                                Text(m.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.muted, fontWeight: FontWeight.w700, fontSize: 12.5)),
-                                Text(formatMoney(m.total, compact: true), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                              ],
+                          InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: m.person == null
+                                ? null
+                                : () => pushOverMenu<void>(
+                                      context,
+                                      (_) => PurchasesScreen(
+                                        title: m.label,
+                                        subtitle: '$label · ${formatMoney(m.total, compact: true)} $cur',
+                                        circle: circle,
+                                        range: range,
+                                        base: PurchaseFilter(paidBy: m.person!.id),
+                                      ),
+                                    ),
+                            child: SizedBox(
+                              width: 72,
+                              child: Column(
+                                children: [
+                                  Avatar(letter: m.person?.initial ?? '?', size: 38, seed: m.person?.id ?? 0),
+                                  const SizedBox(height: 4),
+                                  Text(m.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: c.muted, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                                  Text(formatMoney(m.total, compact: true), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                                ],
+                              ),
                             ),
                           ),
                       ],
@@ -353,6 +415,7 @@ class _ExpensesList extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(context.shape.cardLike(18)),
                       child: ListTile(
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.shape.cardLike(18))),
+                        onTap: () => showExpenseDetails(context, circle, e.id, expense: e),
                         onLongPress: () => _delete(context, ref, e),
                         leading: Avatar(letter: e.paidBy?.initial ?? '?', seed: e.paidBy?.id ?? 0),
                         title: Text(e.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),

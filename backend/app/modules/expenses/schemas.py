@@ -1,6 +1,6 @@
 from datetime import date
-from decimal import Decimal
-from typing import Literal
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
@@ -8,24 +8,55 @@ from app.core.schemas import ApiModel, Money, PositiveMoney, SignedMoney, UtcDat
 from app.modules.items.schemas import CategoryOut
 from app.modules.users.schemas import PersonRef
 
+Quantity = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=3)]
 
-class PurchasedItemIn(ApiModel):
+
+def line_total(unit_price: Decimal, quantity: Decimal | None) -> Decimal:
+    """Quantity × price per unit (one unit when no quantity), rounded to kopecks."""
+    return (unit_price * (quantity or Decimal(1))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+class _BoughtLine(ApiModel):
+    """How much was bought and at what price. ``price`` is the sum for the line.
+
+    With ``unit_price`` and no ``price`` the sum is quantity × unit price.
+    """
+
+    price: Money | None = Field(default=None, description="Сумма за строку")
+    quantity: Quantity | None = Field(default=None, description="Сколько купили")
+    unit: str | None = Field(default=None, max_length=20)
+    unit_price: Money | None = Field(default=None, description="Цена за единицу")
+
+    @model_validator(mode="after")
+    def _sum_from_unit_price(self) -> "_BoughtLine":
+        if self.unit is not None:
+            self.unit = self.unit.strip() or None
+        if self.price is None and self.unit_price is not None:
+            self.price = line_total(self.unit_price, self.quantity)
+        return self
+
+
+class PurchasedItemIn(_BoughtLine):
     item_id: int
-    price: Money | None = None
     shared: bool | None = Field(
         default=None, description="Делить в круге; по умолчанию — да, кроме «себе» (и если shared=false у покупки)"
     )
+    rest: Literal["close", "keep"] = Field(
+        default="close",
+        description="Куплено меньше, чем просили: close — закрыть позицию, keep — остаток вернуть в список",
+    )
+
+    def bought(self) -> dict:
+        """What the items module needs to mark the line bought."""
+        return self.model_dump(include={"item_id", "price", "quantity", "unit", "unit_price", "rest"})
 
 
-class ExtraItemIn(ApiModel):
+class ExtraItemIn(_BoughtLine):
     """Something bought without a request («купил без заявки»)."""
 
     title: str = Field(min_length=1, max_length=200)
     item_type: Literal["product", "service"] = "product"
-    quantity: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=3)
-    unit: str | None = Field(default=None, max_length=20)
     category_id: int | None = None
-    price: Money | None = None
     shared: bool | None = None
 
 
@@ -108,6 +139,10 @@ class ExpenseLineOut(ApiModel):
     source: Literal["request", "personal", "unplanned"]
     amount: Money | None
     shared: bool
+    quantity: Decimal | None = None
+    unit: str | None = None
+    unit_price: Money | None = None
+    category: CategoryOut | None = None
 
 
 class ExpenseOut(ApiModel):
@@ -175,6 +210,39 @@ class ReportSummary(ApiModel):
     by_category: list[CategoryTotal]
     by_member: list[MemberTotal]
     by_place: list[PlaceTotal]
+
+
+class PurchaseRowOut(ApiModel):
+    """One line of «что купили»: a bought item, an expense without items, or the rest of a receipt."""
+
+    kind: Literal["item", "expense", "rest"] = Field(
+        description="item — позиция; expense — расход без позиций; rest — часть чека, не разнесённая по позициям"
+    )
+    expense_id: int
+    item_id: int | None
+    title: str
+    item_type: Literal["product", "service"] | None
+    source: Literal["request", "personal", "unplanned"] | None
+    quantity: Decimal | None
+    unit: str | None
+    unit_price: Money | None
+    amount: Money | None = Field(description="null — цена позиции не указана (она входит в «остаток чека»)")
+    category: CategoryOut | None
+    paid_by: PersonRef | None
+    spent_at: UtcDateTime
+    place: str | None
+    shared: bool
+
+
+class PurchasesOut(ApiModel):
+    date_from: UtcDateTime
+    date_to: UtcDateTime
+    currency: str
+    total: Money = Field(description="Сумма показанных строк")
+    count: int = Field(description="Сколько строк")
+    unpriced: int = Field(description="Позиции без цены")
+    truncated: bool = Field(description="Строк больше, чем показано: сузьте период")
+    items: list[PurchaseRowOut]
 
 
 class BudgetOut(ApiModel):

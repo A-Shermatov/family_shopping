@@ -100,15 +100,15 @@ void main() {
     ]);
   });
 
-  testWidgets('one list with the circle on each line', (tester) async {
+  testWidgets('one list with a heading for each circle', (tester) async {
     await _pump(tester, const MyListScreen());
 
     expect(find.text('3 позиции'), findsOneWidget);
     for (final title in ['Молоко', 'Кофе', 'Чай']) {
       expect(find.text(title), findsOneWidget, reason: title);
     }
-    expect(find.textContaining('Работа'), findsOneWidget);
-    expect(find.textContaining('Семья'), findsNWidgets(2));
+    expect(find.text('Семья'), findsOneWidget);
+    expect(find.text('Работа'), findsOneWidget);
   });
 
   testWidgets('checkout: a total per circle and a circle for each purchase without a request', (tester) async {
