@@ -30,3 +30,18 @@ jobs:
           flutter create . --org tj.family --project-name family_shopping --platforms android
           bash tool/apply_branding.sh
           flutter build apk --debug
+      - name: Play bundle, signed with a throwaway upload key
+        run: |
+          keytool -genkeypair -keystore /tmp/ci-upload.jks -storepass ci-pass-123 -keypass ci-pass-123 \
+            -alias upload -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI throwaway"
+          printf 'storePassword=ci-pass-123\nkeyPassword=ci-pass-123\nkeyAlias=upload\nstoreFile=/tmp/ci-upload.jks\n' > android/key.properties
+          bash tool/apply_play_release.sh
+          flutter build appbundle --release
+          jarsigner -verify -verbose -certs build/app/outputs/bundle/release/app-release.aab | grep -q "CN=CI throwaway"
+          rm android/key.properties
+      - name: Permissions and SDK levels in the release manifest
+        run: |
+          m=$(find build/app/intermediates -path '*release*' -name AndroidManifest.xml | grep -i merged | head -1)
+          echo "$m"
+          grep -oE '(uses-permission[^>]*android:name="[^"]+"|android:(min|target)SdkVersion="[0-9]+")' "$m" | sort -u
+          grep -q 'android:targetSdkVersion="3[6-9]"' "$m"

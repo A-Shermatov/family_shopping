@@ -9,6 +9,7 @@ from app.modules.auth.deps import CurrentUser, get_current_user
 from app.modules.auth.schemas import (
     AuthConfigOut,
     ChangePasswordIn,
+    DeleteAccountIn,
     LoginIn,
     RefreshIn,
     RegisterIn,
@@ -78,3 +79,10 @@ async def reset_password(body: ResetPasswordIn) -> OkResponse:
 async def change_password(body: ChangePasswordIn, user: Annotated[CurrentUser, Depends(get_current_user)]) -> TokenPair:
     """Changes the password, ends all other sessions and returns fresh tokens for this device."""
     return await service.change_password(user.id, body.old_password, body.new_password, None)
+
+
+@router.post("/delete-account", response_model=OkResponse)
+async def delete_account(body: DeleteAccountIn, user: Annotated[CurrentUser, Depends(get_current_user)]) -> OkResponse:
+    """Deletes the account and personal data for good (Google Play requires it in the app)."""
+    await service.delete_account(user.id, body.password)
+    return OkResponse()

@@ -52,6 +52,33 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2/api/v1   # эмулято
 3. iOS: в Xcode включите Push Notifications и Background Modes → Remote notifications, загрузите APNs-ключ в Firebase.
 4. На сервере: сервисный аккаунт Firebase → `secrets/fcm.json`, в `.env` — `PUSH_PROVIDER=fcm` и `FCM_PROJECT_ID`.
 
+## Google Play
+
+`tool/apply_branding.sh` в конце запускает `tool/apply_play_release.sh`: release подписывается upload-ключом
+из `android/key.properties`, `targetSdk` не ниже 36, `minSdk` не ниже 23. Ключ и `key.properties` в git не попадают.
+
+Один раз создать upload-ключ (храните его и пароль в надёжном месте, вне репозитория):
+
+```bash
+mkdir -p ~/keys
+keytool -genkeypair -v -keystore ~/keys/kharid-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+cat > android/key.properties <<EOP
+storePassword=<пароль>
+keyPassword=<пароль>
+keyAlias=upload
+storeFile=$HOME/keys/kharid-upload.jks
+EOP
+```
+
+Сборка для Google Play (перед каждой загрузкой поднимите число после `+` в `version:` в `pubspec.yaml`):
+
+```bash
+bash tool/apply_branding.sh
+flutter build appbundle --release   # build/app/outputs/bundle/release/app-release.aab
+```
+
+Страницы для Google Play (политика конфиденциальности и удаление аккаунта) лежат в `docs/` и публикуются через GitHub Pages.
+
 ## Структура
 
 ```

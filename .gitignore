@@ -19,6 +19,10 @@ mobile/build/
 mobile/.flutter-plugins*
 mobile/android/app/google-services.json
 mobile/ios/Runner/GoogleService-Info.plist
+# Google Play upload key: never commit
+mobile/android/key.properties
+*.jks
+*.keystore
 
 # node (admin web, later stage)
 node_modules/

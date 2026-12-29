@@ -17,6 +17,7 @@ get_by_phone = repo.get_by_phone
 set_password_hash = repo.set_password_hash
 bump_token_version = repo.bump_token_version
 touch_last_seen = repo.touch_last_seen
+wipe_account = repo.wipe_account
 
 
 async def create_user(
