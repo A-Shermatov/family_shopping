@@ -45,6 +45,15 @@ class PurchasedItemIn(_BoughtLine):
         default="close",
         description="Куплено меньше, чем просили: close — закрыть позицию, keep — остаток вернуть в список",
     )
+    category_id: int | None = Field(
+        default=None,
+        description="Своя категория товара. Передана — заменяет прежнюю (null — убрать). "
+        "Товары без своей категории попадают в отчётах в категорию чека",
+    )
+
+    @property
+    def category_given(self) -> bool:
+        return "category_id" in self.model_fields_set
 
     def bought(self) -> dict:
         """What the items module needs to mark the line bought."""

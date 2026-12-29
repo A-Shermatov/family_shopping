@@ -103,6 +103,67 @@ void main() {
     expect(result?.rest, RestChoice.keep);
   });
 
+  testWidgets('the item window sets its own category; without one it goes to the receipt\'s', (tester) async {
+    LineAmount? result;
+    final categories = [
+      for (final (id, name) in [(1, 'Фрукты'), (2, 'Для дома')])
+        Category.fromJson({'id': id, 'name': name, 'item_type': 'product', 'is_global': false}),
+    ];
+    Future<void> open(LineAmount initial) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async => result = await showLineAmountSheet(
+                context,
+                title: 'Мыло',
+                initial: initial,
+                currency: 'TJS',
+                categories: categories,
+                receiptCategory: 'Продукты',
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    // The item was put under «Фрукты»; it is soap.
+    await open(const LineAmount(categoryId: 1));
+    await tester.tap(find.text('Для дома'));
+    await tester.enterText(find.byKey(const Key('line-qty')), '2');
+    await tester.enterText(find.byKey(const Key('line-unit-price')), '7,5');
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byKey(const Key('line-sum'))).controller!.text, '15');
+    await tester.ensureVisible(find.byKey(const Key('line-save')));
+    await tester.tap(find.byKey(const Key('line-save')));
+    await tester.pumpAndSettle();
+    expect(result?.sum, 15);
+    expect(result?.toJson(), {'quantity': '2', 'unit_price': '7.50', 'category_id': 2});
+
+    // Without its own category it goes to the receipt's, and the request says so with null.
+    await open(const LineAmount(categoryId: 1));
+    await tester.tap(find.byKey(const Key('line-category-none')));
+    await tester.pump();
+    expect(find.text('Попадёт в общую категорию чека: «Продукты»'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('line-save')));
+    await tester.tap(find.byKey(const Key('line-save')));
+    await tester.pumpAndSettle();
+    expect(result?.toJson()['category_id'], isNull);
+    expect(result?.toJson().containsKey('category_id'), isTrue);
+
+    // Left as it was: nothing about the category is sent.
+    await open(const LineAmount(categoryId: 1));
+    await tester.ensureVisible(find.byKey(const Key('line-save')));
+    await tester.tap(find.byKey(const Key('line-save')));
+    await tester.pumpAndSettle();
+    expect(result?.toJson().containsKey('category_id'), isFalse);
+  });
+
   testWidgets('a bought item shows its amount, unit price and who bought it', (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(Brightness.light),
