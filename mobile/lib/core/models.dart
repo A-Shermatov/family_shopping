@@ -335,6 +335,25 @@ class Item {
       );
 }
 
+/// Totals of a circle's shared list (the list itself loads page by page).
+class ItemsSummary {
+  const ItemsSummary({required this.open, required this.urgent, required this.openSum, required this.taken, required this.addedToday});
+
+  final int open;
+  final int urgent;
+  final String openSum;
+  final int taken;
+  final int addedToday;
+
+  factory ItemsSummary.fromJson(Json j) => ItemsSummary(
+        open: j['open'] as int,
+        urgent: j['urgent'] as int,
+        openSum: j['open_sum'] as String,
+        taken: j['taken'] as int,
+        addedToday: j['added_today'] as int,
+      );
+}
+
 class ExpenseLine {
   const ExpenseLine({
     required this.itemId,
@@ -454,8 +473,11 @@ class Purchases {
     required this.unpriced,
     required this.truncated,
     required this.items,
+    this.nextOffset,
   });
 
+  /// Where the next page starts; null — this is the last one.
+  final int? nextOffset;
   final String currency;
   final String total;
   final int count;
@@ -470,6 +492,7 @@ class Purchases {
         unpriced: j['unpriced'] as int,
         truncated: j['truncated'] as bool? ?? false,
         items: [for (final r in (j['items'] as List).cast<Json>()) PurchaseRow.fromJson(r)],
+        nextOffset: j['next_offset'] as int?,
       );
 }
 

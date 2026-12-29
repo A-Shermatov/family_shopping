@@ -14,6 +14,7 @@ from app.modules.items.schemas import (
     ItemCreateIn,
     ItemIdsIn,
     ItemOut,
+    ItemsSummaryOut,
     ItemUpdateIn,
     RecurringIn,
     RecurringOut,
@@ -86,6 +87,15 @@ async def suggestions(
 ) -> list[SuggestionOut]:
     """«Часто покупаете»: what this circle adds most often (with the last quantity, unit and price)."""
     return await service.suggestions(m, q, limit)
+
+
+@router.get("/items/summary", response_model=ItemsSummaryOut)
+async def items_summary(m: Member) -> ItemsSummaryOut:
+    """Totals of the shared list (how many to buy, urgent, their sum, taken, added today).
+
+    The app loads the list itself page by page (``cursor``), so the header takes its numbers from here.
+    """
+    return await service.summary(m)
 
 
 @router.get("/sync", response_model=SyncOut)

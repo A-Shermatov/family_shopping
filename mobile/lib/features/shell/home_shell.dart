@@ -49,7 +49,7 @@ class HomeShell extends ConsumerWidget {
     // «Новые для вас» in the shared list; drops to 0 once the list has been on screen.
     final newCount = circle == null || circle.isPersonal
         ? 0
-        : (ref.watch(sharedItemsProvider(circle.id)).valueOrNull?.where((i) => i.isNew && i.status == 'open').length ?? 0);
+        : (ref.watch(sharedItemsProvider(circle.id)).valueOrNull?.items.where((i) => i.isNew && i.status == 'open').length ?? 0);
     final online = ref.watch(onlineProvider);
     final pending = ref.watch(pendingItemsProvider).fold<int>(0, (n, p) => n + p.items.length);
     final personal = circle?.isPersonal ?? false;

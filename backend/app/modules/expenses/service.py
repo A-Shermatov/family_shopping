@@ -684,10 +684,13 @@ async def purchases(
     paid_by: int | None,
     item_type: str | None,
     query: str | None,
+    offset: int = 0,
+    limit: int | None = None,
 ) -> PurchasesOut:
     """«Что купили» for a period: every bought item with amount, price per unit, category, who and when.
 
     Without report access a member sees only what they paid for (as in the list of expenses).
+    Totals are of every matching row; ``items`` is the page [offset, offset + limit).
     """
     dfrom, dto = _period(date_from, date_to)
     if not m.can_view_reports:
@@ -710,7 +713,9 @@ async def purchases(
             return not needle or needle in (r["title"] or "").casefold()
 
         rows = [r for r in rows if keep(r)]
-        people = await users_service.people(conn, m.user_id, sorted({r["paid_by_user_id"] for r in rows}))
+        page = rows[offset:] if limit is None else rows[offset : offset + limit]
+        next_offset = offset + len(page) if limit is not None and offset + limit < len(rows) else None
+        people = await users_service.people(conn, m.user_id, sorted({r["paid_by_user_id"] for r in page}))
 
     def title(r: dict[str, Any]) -> str:
         if r["title"]:
@@ -726,6 +731,7 @@ async def purchases(
         count=len(rows),
         unpriced=sum(1 for r in rows if r["amount"] is None),
         truncated=truncated,
+        next_offset=next_offset,
         items=[
             PurchaseRowOut(
                 kind=r["kind"],
@@ -746,7 +752,7 @@ async def purchases(
                 place=r["place"],
                 shared=r["shared"],
             )
-            for r in rows
+            for r in page
         ],
     )
 

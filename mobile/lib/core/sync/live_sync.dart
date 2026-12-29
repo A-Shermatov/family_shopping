@@ -364,6 +364,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
 /// Reload everything that shows data of this circle.
 void refreshCircle(WidgetRef ref, int circleId) {
   ref.invalidate(sharedItemsProvider(circleId));
+  ref.invalidate(sharedSummaryProvider(circleId));
   ref.invalidate(myItemsProvider(circleId));
   ref.invalidate(categoriesProvider(circleId));
   ref.invalidate(quickButtonsProvider(circleId));

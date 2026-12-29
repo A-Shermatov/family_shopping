@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
+import '../../core/paging/paged.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
@@ -54,12 +55,84 @@ class _PurchasesListState extends ConsumerState<PurchasesList> {
     setState(() => _filter = picked == -1 ? _filter.copyWith(clearPaidBy: true) : _filter.copyWith(paidBy: picked));
   }
 
+  /// «N строк · без цены: M» and the total of every matching row.
+  Widget _totals(Purchases p) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              [
+                '${p.count} ${plural(p.count, 'строка', 'строки', 'строк')}',
+                if (p.unpriced > 0) 'без цены: ${p.unpriced}',
+              ].join(' · '),
+              style: TextStyle(color: c.muted, fontWeight: FontWeight.w700, fontSize: 12.5),
+            ),
+          ),
+          Text('${formatMoney(p.total)} ${currencyLabel(p.currency)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+        ],
+      ),
+    );
+  }
+
+  Widget _truncatedNote(Purchases p) => p.truncated
+      ? Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text('Показаны не все покупки: выберите период короче.', style: TextStyle(color: context.colors.muted)),
+        )
+      : const SizedBox.shrink();
+
+  static const _empty = EmptyView(icon: Icons.shopping_bag_outlined, title: 'За период ничего не нашлось');
+
+  /// Line by line, the next rows loading as the list is scrolled to its end.
+  Widget _pagedView((int, ReportRange, PurchaseFilter) key) {
+    final page = ref.watch(purchasesPagedProvider(key));
+    final head = page.meta as Purchases?;
+    void more() => ref.read(purchasesPagedProvider(key).notifier).loadMore();
+    if (!page.loaded) {
+      return page.error != null
+          ? ErrorView(error: page.error!, onRetry: more)
+          : const Padding(padding: EdgeInsets.all(24), child: LoadingView());
+    }
+    if (page.items.isEmpty || head == null) return _empty;
+    final cur = currencyLabel(head.currency);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _totals(head),
+        for (final r in page.items) PurchaseTile(row: r, cur: cur, onTap: () => showExpenseDetails(context, widget.circle, r.expenseId)),
+        LoadMoreFooter(hasMore: page.hasMore, loading: page.loading, error: page.error, onLoadMore: more),
+        if (!page.hasMore) _truncatedNote(head),
+      ],
+    );
+  }
+
+  /// Grouped by name: needs every row at once.
+  Widget _groupedView((int, ReportRange, PurchaseFilter) key) {
+    return ref.watch(purchasesProvider(key)).when(
+          loading: () => const Padding(padding: EdgeInsets.all(24), child: LoadingView()),
+          error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(purchasesProvider(key))),
+          data: (p) {
+            if (p.items.isEmpty) return _empty;
+            final cur = currencyLabel(p.currency);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _totals(p),
+                for (final g in groupPurchases(p.items)) _GroupTile(group: g, cur: cur),
+                _truncatedNote(p),
+              ],
+            );
+          },
+        );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final circle = widget.circle;
     final key = (circle.id, widget.range, _filter);
-    final async = ref.watch(purchasesProvider(key));
     final members = circle.canViewReports && !circle.isPersonal ? ref.watch(membersProvider(circle.id)).valueOrNull : null;
     final who = members?.where((m) => m.user.id == _filter.paidBy).map((m) => m.user.displayName).firstOrNull;
     return Column(
@@ -109,47 +182,7 @@ class _PurchasesListState extends ConsumerState<PurchasesList> {
           ),
         ),
         const SizedBox(height: 10),
-        async.when(
-          loading: () => const Padding(padding: EdgeInsets.all(24), child: LoadingView()),
-          error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(purchasesProvider(key))),
-          data: (p) {
-            if (p.items.isEmpty) {
-              return const EmptyView(icon: Icons.shopping_bag_outlined, title: 'За период ничего не нашлось');
-            }
-            final cur = currencyLabel(p.currency);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          [
-                            '${p.count} ${plural(p.count, 'строка', 'строки', 'строк')}',
-                            if (p.unpriced > 0) 'без цены: ${p.unpriced}',
-                          ].join(' · '),
-                          style: TextStyle(color: c.muted, fontWeight: FontWeight.w700, fontSize: 12.5),
-                        ),
-                      ),
-                      Text('${formatMoney(p.total)} $cur', style: const TextStyle(fontWeight: FontWeight.w800)),
-                    ],
-                  ),
-                ),
-                if (_grouped)
-                  for (final g in groupPurchases(p.items)) _GroupTile(group: g, cur: cur)
-                else
-                  for (final r in p.items) PurchaseTile(row: r, cur: cur, onTap: () => showExpenseDetails(context, circle, r.expenseId)),
-                if (p.truncated)
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Text('Показаны не все покупки: выберите период короче.', style: TextStyle(color: c.muted)),
-                  ),
-              ],
-            );
-          },
-        ),
+        if (_grouped) _groupedView(key) else _pagedView(key),
       ],
     );
   }
