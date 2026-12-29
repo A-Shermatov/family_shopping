@@ -6,7 +6,7 @@ from app.core.db import execute, fetch_all, fetch_one, fetch_value, insert, plac
 
 USER_COLUMNS = (
     "id, phone, phone_verified_at, email, name, gender, avatar_url, password_hash, is_platform_admin, "
-    "is_blocked, blocked_reason, token_version, theme, last_seen_at, created_at"
+    "is_blocked, blocked_reason, deleted_at, token_version, theme, last_seen_at, created_at"
 )
 
 
@@ -209,3 +209,38 @@ async def active_user_ids(conn: aiomysql.Connection, admins_only: bool = False) 
     if admins_only:
         sql += " AND is_platform_admin = TRUE"
     return [r["id"] for r in await fetch_all(conn, sql)]
+
+
+DELETED_NAME = "Удалённый пользователь"
+
+
+async def wipe_account(conn: aiomysql.Connection, user_id: int) -> None:
+    """Account deletion: remove everything personal; the bare row stays for shared purchases.
+
+    The phone becomes ``deleted-<id>``, so the number can be registered again.
+    """
+    for sql in (
+        "DELETE FROM refresh_tokens WHERE user_id = %s",
+        "DELETE FROM device_tokens WHERE user_id = %s",
+        "DELETE FROM notification_outbox WHERE user_id = %s",
+        "DELETE FROM user_notification_settings WHERE user_id = %s",
+        "DELETE FROM user_aliases WHERE owner_user_id = %s OR target_user_id = %s",
+        "DELETE FROM circle_join_requests WHERE user_id = %s",
+        "DELETE FROM circle_invites WHERE created_by = %s",
+        "DELETE FROM circle_seen WHERE user_id = %s",
+        "DELETE FROM quick_buttons WHERE user_id = %s",
+        "DELETE FROM recurring_items WHERE created_by = %s AND personal = TRUE",
+        "DELETE FROM incomes WHERE user_id = %s",
+    ):
+        await execute(conn, sql, (user_id,) * sql.count("%s"))
+    phone = await fetch_value(conn, "SELECT phone FROM users WHERE id = %s", (user_id,))
+    if phone:
+        await execute(conn, "DELETE FROM phone_codes WHERE phone = %s", (phone,))
+    await execute(
+        conn,
+        "UPDATE users SET phone = %s, phone_verified_at = NULL, email = NULL, name = %s, gender = NULL, "
+        "avatar_url = NULL, password_hash = '!', is_platform_admin = FALSE, is_blocked = TRUE, "
+        "blocked_reason = NULL, deleted_at = NOW(6), token_version = token_version + 1, last_seen_at = NULL "
+        "WHERE id = %s",
+        (f"deleted-{user_id}", DELETED_NAME, user_id),
+    )

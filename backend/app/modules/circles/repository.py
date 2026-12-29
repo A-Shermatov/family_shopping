@@ -339,3 +339,25 @@ async def membership_counts(conn: aiomysql.Connection, user_ids: list[int]) -> d
 
 async def delete_circle(conn: aiomysql.Connection, circle_id: int) -> int:
     return await execute(conn, "DELETE FROM circles WHERE id = %s", (circle_id,))
+
+
+async def circles_of_user(conn: aiomysql.Connection, user_id: int) -> list[dict[str, Any]]:
+    """Every circle the user owns or belongs to (account deletion), locked."""
+    return await fetch_all(
+        conn,
+        "SELECT c.id, c.kind, c.owner_id, (cm.user_id IS NOT NULL) AS is_member "
+        "FROM circles c LEFT JOIN circle_members cm ON cm.circle_id = c.id AND cm.user_id = %s "
+        "WHERE c.owner_id = %s OR cm.user_id IS NOT NULL ORDER BY c.id FOR UPDATE",
+        (user_id, user_id),
+    )
+
+
+async def heir(conn: aiomysql.Connection, circle_id: int, leaving_user_id: int) -> int | None:
+    """Who gets the circle when its owner deletes the account: an admin first, then the earliest member."""
+    return await fetch_value(
+        conn,
+        "SELECT user_id FROM circle_members WHERE circle_id = %s AND user_id <> %s "
+        "ORDER BY (blocked_until IS NOT NULL AND blocked_until > NOW(6)), FIELD(role, 'admin', 'member'), joined_at "
+        "LIMIT 1",
+        (circle_id, leaving_user_id),
+    )

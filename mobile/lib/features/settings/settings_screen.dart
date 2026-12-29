@@ -101,6 +101,46 @@ class SettingsScreen extends ConsumerWidget {
     next.dispose();
   }
 
+  Future<void> _deleteAccount(BuildContext context, WidgetRef ref) async {
+    final password = TextEditingController();
+    await showAppSheet<void>(
+      context,
+      title: 'Удалить аккаунт',
+      builder: (ctx) {
+        final c = ctx.colors;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Аккаунт удалится сразу и навсегда, восстановить его нельзя.\n\n'
+              '• Удалятся имя, номер, email, «Моё» с расходами и доходами, ваши подписи и круги, где вы одни.\n'
+              '• В семейных кругах покупки и долги останутся у остальных, вместо имени будет «Удалённый пользователь».\n'
+              '• Если вы владелец круга, права перейдут администратору или самому давнему участнику.',
+              style: TextStyle(color: c.muted, height: 1.35),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: password,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Пароль для подтверждения'),
+            ),
+            const SizedBox(height: 16),
+            BusyButton(
+              label: 'Удалить навсегда',
+              onPressed: () async {
+                if (password.text.isEmpty) throw const ApiError('validation', 'Введите пароль');
+                await ref.read(authControllerProvider.notifier).deleteAccount(password.text);
+                if (ctx.mounted) Navigator.pop(ctx);
+                showMessage('Аккаунт удалён');
+              },
+            ),
+          ],
+        );
+      },
+    );
+    password.dispose();
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
@@ -264,6 +304,13 @@ class SettingsScreen extends ConsumerWidget {
             onPressed: () => ref.read(authControllerProvider.notifier).logout(),
             icon: const Icon(Icons.logout_rounded),
             label: const Text('Выйти из аккаунта'),
+          ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: c.danger, minimumSize: const Size.fromHeight(46)),
+            onPressed: () => _deleteAccount(context, ref),
+            icon: const Icon(Icons.delete_forever_outlined),
+            label: const Text('Удалить аккаунт'),
           ),
         ],
       ),

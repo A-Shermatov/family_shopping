@@ -123,6 +123,19 @@ class AuthController extends AsyncNotifier<Me?> {
     state = const AsyncData(null);
   }
 
+  /// Deletes the account and personal data on the server for good, then signs out here.
+  Future<void> deleteAccount(String password) async {
+    await _api.post<Map<String, dynamic>>('/auth/delete-account', {'password': password});
+    await _tokens.clear();
+    await ref.read(offlineStoreProvider).clear();
+    await ref.read(appLockProvider.notifier).clear();
+    state = const AsyncData(null);
+    // The server already dropped this phone's push token; this only stops listening for new ones.
+    try {
+      await ref.read(pushServiceProvider).unregisterDevice();
+    } catch (_) {}
+  }
+
   /// Called by the API client when the refresh token no longer works.
   Future<void> sessionExpired() async {
     if (state.valueOrNull == null) return;

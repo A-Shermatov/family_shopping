@@ -458,6 +458,37 @@ async def decide_join_request(m: Membership, request_id: int, approve: bool) -> 
         return (await _requests_out(conn, m.user_id, [row]))[0]
 
 
+# --- account deletion --------------------------------------------------------
+
+
+async def remove_user_everywhere(conn: aiomysql.Connection, user_id: int) -> list[int]:
+    """The user deletes their account: leave every circle.
+
+    «Моё» and family circles where nobody else is left are deleted with everything in them.
+    A family circle with other members goes to an admin (or the earliest member), and the
+    shared list, purchases and debts stay there for the others.
+    Returns the ids of deleted circles, so their receipt photos can be removed too.
+    """
+    deleted: list[int] = []
+    for c in await repo.circles_of_user(conn, user_id):
+        circle_id = c["id"]
+        if c["kind"] == "personal":
+            await repo.delete_circle(conn, circle_id)
+            deleted.append(circle_id)
+            continue
+        if c["owner_id"] == user_id:
+            heir = await repo.heir(conn, circle_id, user_id)
+            if heir is None:
+                await repo.delete_circle(conn, circle_id)
+                deleted.append(circle_id)
+                continue
+            await transfer_ownership(conn, circle_id, heir)
+        if c["is_member"]:
+            await repo.delete_member(conn, circle_id, user_id)
+            await events.publish(conn, events.MEMBER_REMOVED, circle_id=circle_id, user_id=user_id, reason="left")
+    return deleted
+
+
 # --- platform admin ----------------------------------------------------------
 
 

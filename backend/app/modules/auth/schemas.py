@@ -50,6 +50,10 @@ class ChangePasswordIn(ApiModel):
     new_password: str = Field(min_length=8, max_length=128)
 
 
+class DeleteAccountIn(ApiModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
 class TokenPair(ApiModel):
     access_token: str
     refresh_token: str

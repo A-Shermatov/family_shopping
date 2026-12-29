@@ -1,6 +1,7 @@
 import contextlib
 import csv
 import io
+import shutil
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -476,6 +477,13 @@ def receipt_file(relative: str) -> Path:
     if base not in path.parents:
         raise NotFound("Чек не найден", code="receipt_not_found")
     return path
+
+
+def remove_circle_receipts(circle_ids: list[int]) -> None:
+    """Receipt photos of deleted circles (account deletion)."""
+    base = Path(get_settings().receipts_dir)
+    for circle_id in circle_ids:
+        shutil.rmtree(base / f"circle_{int(circle_id)}", ignore_errors=True)
 
 
 def _remove_receipt_file(relative: str) -> None:

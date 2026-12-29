@@ -297,3 +297,23 @@ async def force_password_reset(conn: aiomysql.Connection, user_id: int) -> None:
     """
     await users_service.set_password_hash(conn, user_id, hash_password(new_refresh_token()[0]))
     await logout_all(conn, user_id)
+
+
+async def delete_account(user_id: int, password: str) -> None:
+    """«Удалить аккаунт»: the password confirms it, then everything personal goes at once.
+
+    «Моё» and circles where the user was alone are deleted with their receipt photos.
+    Family circles keep the shared list and purchases, shown as «Удалённый пользователь».
+    """
+    from app.modules.circles import service as circles_service  # local imports: avoid import cycles
+    from app.modules.expenses import service as expenses_service
+
+    async with db.connection() as conn:
+        user = await users_service.get_by_id(conn, user_id)
+    if user is None or not verify_password(password, user["password_hash"]):
+        raise BadRequest("Пароль неверный", code="wrong_password")
+    async with db.transaction() as conn:
+        deleted_circles = await circles_service.remove_user_everywhere(conn, user_id)
+        await users_service.wipe_account(conn, user_id)
+    expenses_service.remove_circle_receipts(deleted_circles)
+    log.info("Account %s deleted (%d circles removed)", user_id, len(deleted_circles))

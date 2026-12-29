@@ -84,3 +84,6 @@ if [ -f "$plist" ]; then
   perl -0pi -e "s#(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)#\${1}$APP_NAME\${2}#" "$plist"
   echo "iOS: имя «$APP_NAME» и иконка готовы."
 fi
+
+# Подпись upload-ключом для Google Play и уровни SDK (см. сам скрипт).
+bash tool/apply_play_release.sh
