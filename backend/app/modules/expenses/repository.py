@@ -64,11 +64,18 @@ async def list_expenses(
         where.append("spent_at < %s")
         params.append(date_to)
     if cursor is not None:
-        where.append("id < %s")
-        params.append(cursor)
+        # Newest operation first; the cursor is the id of the last row seen, so ties on the
+        # timestamp are broken by id. A row deleted since then only knows its id.
+        at = await fetch_one(conn, "SELECT spent_at FROM expenses WHERE id = %s", (cursor,))
+        if at is None:
+            where.append("id < %s")
+            params.append(cursor)
+        else:
+            where.append("(spent_at < %s OR (spent_at = %s AND id < %s))")
+            params.extend([at["spent_at"], at["spent_at"], cursor])
     return await fetch_all(
         conn,
-        f"SELECT {EXPENSE_COLUMNS} FROM expenses WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+        f"SELECT {EXPENSE_COLUMNS} FROM expenses WHERE {' AND '.join(where)} ORDER BY spent_at DESC, id DESC LIMIT %s",
         (*params, limit),
     )
 

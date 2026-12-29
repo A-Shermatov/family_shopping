@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 /// An error from the API in the backend's `{"error": {"code", "message", "details"}}` shape.
 class ApiError implements Exception {
@@ -35,12 +36,31 @@ class ApiError implements Exception {
         case DioExceptionType.sendTimeout:
         case DioExceptionType.connectionError:
           return const ApiError('network', 'Нет связи с сервером. Проверьте интернет.');
+        case DioExceptionType.badCertificate:
+          return const ApiError('network', 'Небезопасное соединение с сервером');
+        case DioExceptionType.cancel:
+          return const ApiError('cancelled', 'Запрос отменён');
+        case DioExceptionType.badResponse:
+          return ApiError('http_$status', _httpMessage(status), status: status);
         default:
-          return ApiError('http_$status', 'Ошибка сервера (${status ?? '—'})', status: status);
+          if (status == null) return const ApiError('network', 'Нет связи с сервером. Проверьте интернет.');
+          return ApiError('http_$status', _httpMessage(status), status: status);
       }
     }
-    return ApiError('unknown', error.toString());
+    // Anything else is a slip of the app, not something to show in English.
+    debugPrint('Unexpected error: $error');
+    return const ApiError('unknown', 'Что-то пошло не так. Попробуйте ещё раз');
   }
+
+  static String _httpMessage(int? status) => switch (status) {
+        401 => 'Войдите снова',
+        403 => 'Нет доступа',
+        404 => 'Не найдено',
+        413 => 'Слишком большой файл',
+        429 => 'Слишком много запросов. Подождите немного',
+        final s? when s >= 500 => 'Ошибка на сервере. Попробуйте ещё раз',
+        _ => 'Ошибка сервера (${status ?? '—'})',
+      };
 
   @override
   String toString() => message;

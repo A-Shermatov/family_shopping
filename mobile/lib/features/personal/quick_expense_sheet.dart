@@ -64,6 +64,7 @@ class _QuickExpenseFormState extends ConsumerState<_QuickExpenseForm> {
       ref.invalidate(quickButtonsProvider(circle.id));
     }
     ref.invalidate(recentExpensesProvider(circle.id));
+    ref.read(personalFeedIncomesProvider.notifier).state = false; // show where it went
     ref.invalidate(incomeBalanceProvider(circle.id));
     ref.invalidate(spendingProvider);
     ref.invalidate(reportSummaryProvider);

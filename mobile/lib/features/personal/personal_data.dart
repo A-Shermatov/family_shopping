@@ -2,7 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/models.dart';
+import '../../core/paging/paged.dart';
 import '../../core/providers.dart';
+import '../../core/ui_remote/ui_bundle.dart';
+import '../../core/ui_remote/ui_screen.dart';
 
 /// «Моё», categories created on the spot, one-tap expenses, money coming in and «всё моё».
 class PersonalRepository {
@@ -41,9 +44,10 @@ class PersonalRepository {
   Future<Expense> useQuickButton(int circleId, int id) async =>
       Expense.fromJson(await _api.post<Json>('/circles/$circleId/quick-buttons/$id/use', {}));
 
-  Future<List<Expense>> recent(int circleId) async {
-    final r = await _api.get<Json>('/circles/$circleId/expenses', query: {'limit': 50});
-    return [for (final j in r['items'] as List) Expense.fromJson(j as Json)];
+  /// One page of expenses, the latest operation first; [cursor] is the previous page's `next_cursor`.
+  Future<PageResult<Expense>> recent(int circleId, {int? cursor, int limit = 30}) async {
+    final r = await _api.get<Json>('/circles/$circleId/expenses', query: {'limit': limit, if (cursor != null) 'cursor': cursor});
+    return PageResult([for (final j in r['items'] as List) Expense.fromJson(j as Json)], r['next_cursor'] as int?);
   }
 
   Future<List<IncomeSource>> incomeSources(int circleId) async => [
@@ -61,9 +65,10 @@ class PersonalRepository {
 
   Future<void> deleteIncome(int circleId, int id) => _api.delete<Json>('/circles/$circleId/incomes/$id');
 
-  Future<List<Income>> recentIncomes(int circleId) async {
-    final r = await _api.get<Json>('/circles/$circleId/incomes', query: {'limit': 50});
-    return [for (final j in r['items'] as List) Income.fromJson(j as Json)];
+  /// One page of money that came in, the latest first; [cursor] is the previous page's `next_cursor`.
+  Future<PageResult<Income>> recentIncomes(int circleId, {int? cursor, int limit = 30}) async {
+    final r = await _api.get<Json>('/circles/$circleId/incomes', query: {'limit': limit, if (cursor != null) 'cursor': cursor});
+    return PageResult([for (final j in r['items'] as List) Income.fromJson(j as Json)], r['next_cursor'] as int?);
   }
 
   Future<IncomeBalance> balance(int circleId) async =>
@@ -79,9 +84,23 @@ final quickButtonsProvider = FutureProvider.autoDispose.family<List<QuickButton>
   (ref, circleId) => ref.watch(personalRepositoryProvider).quickButtons(circleId),
 );
 
-final recentExpensesProvider = FutureProvider.autoDispose.family<List<Expense>, int>(
-  (ref, circleId) => ref.watch(personalRepositoryProvider).recent(circleId),
-);
+/// How many entries «Обзор» loads at a time: the feed block's «limit» from the admin panel (30 built in).
+int _feedPageSize(Ref ref) {
+  final screen = ref.read(uiBundleProvider).screens['personal_home'] ?? UiScreen.personalHome;
+  for (final b in screen.blocks) {
+    if (b.type == 'feed') return b.number('limit', fallback: 30, min: 1, max: 60);
+  }
+  return 30;
+}
+
+/// «Обзор» → «Расходы»: page by page as the feed is scrolled.
+class RecentExpenses extends PagedNotifier<Expense, int> {
+  @override
+  Future<PageResult<Expense>> fetchPage(int circleId, Object? next) =>
+      ref.read(personalRepositoryProvider).recent(circleId, cursor: next as int?, limit: _feedPageSize(ref));
+}
+
+final recentExpensesProvider = NotifierProvider.autoDispose.family<RecentExpenses, PagedState<Expense>, int>(RecentExpenses.new);
 
 /// null — the current month; otherwise 'YYYY-MM'.
 final spendingProvider = FutureProvider.autoDispose.family<Spending, String?>(
@@ -93,9 +112,17 @@ final incomeSourcesProvider = FutureProvider.autoDispose.family<List<IncomeSourc
   (ref, circleId) => ref.watch(personalRepositoryProvider).incomeSources(circleId),
 );
 
-final recentIncomesProvider = FutureProvider.autoDispose.family<List<Income>, int>(
-  (ref, circleId) => ref.watch(personalRepositoryProvider).recentIncomes(circleId),
-);
+/// «Обзор» → «Приходы»: page by page as the feed is scrolled.
+class RecentIncomes extends PagedNotifier<Income, int> {
+  @override
+  Future<PageResult<Income>> fetchPage(int circleId, Object? next) =>
+      ref.read(personalRepositoryProvider).recentIncomes(circleId, cursor: next as int?, limit: _feedPageSize(ref));
+}
+
+final recentIncomesProvider = NotifierProvider.autoDispose.family<RecentIncomes, PagedState<Income>, int>(RecentIncomes.new);
+
+/// Which list «Обзор» shows: false — «Расходы», true — «Приходы». Kept while the app runs.
+final personalFeedIncomesProvider = StateProvider<bool>((ref) => false);
 
 /// «Моё» only: what is left and this month's in and out.
 final incomeBalanceProvider = FutureProvider.autoDispose.family<IncomeBalance, int>(

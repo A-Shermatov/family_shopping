@@ -146,15 +146,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   ),
                 ),
               const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(color: c.sunk, borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
-                child: Row(
-                  children: [
-                    Expanded(child: _Seg(label: 'Чеки', selected: !_items, onTap: () => setState(() => _items = false))),
-                    Expanded(child: _Seg(label: 'Что купили', selected: _items, onTap: () => setState(() => _items = true))),
-                  ],
-                ),
+              SegmentSwitch(
+                labels: const ['Чеки', 'Что купили'],
+                selected: _items ? 1 : 0,
+                onSelect: (i) => setState(() => _items = i == 1),
               ),
               const SizedBox(height: 10),
               if (_items) PurchasesList(key: ValueKey(_range), circle: circle, range: _range) else _ExpensesList(circle: circle, range: _range),

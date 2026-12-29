@@ -203,9 +203,10 @@ class _LiveSyncState extends ConsumerState<LiveSync> with WidgetsBindingObserver
 
   static String _describe(Object e) {
     if (e is TimeoutException) return 'сервер не ответил за 10 с';
-    if (e is SocketException) return e.osError?.message ?? e.message;
-    if (e is HttpException) return e.message;
-    return e.toString();
+    // The system's own texts are in English; say it plainly.
+    if (e is SocketException) return 'сервер недоступен';
+    if (e is HttpException || e is WebSocketException) return 'сервер не принял соединение';
+    return 'соединение прервалось';
   }
 
   void _onMessage(String raw) {

@@ -117,7 +117,7 @@ const KIND_LABELS: [string, string][] = [
                   }
                   @case ('feed') {
                     <label class="field">
-                      Сколько последних записей
+                      Сколько записей подгружать за раз
                       <input class="input" type="number" min="1" max="60" [ngModel]="prop(b, 'limit', 30)" (ngModelChange)="setProp(b, 'limit', toInt($event, 1, 60))" [name]="'lim' + i" />
                     </label>
                   }
@@ -313,7 +313,7 @@ const KIND_LABELS: [string, string][] = [
                     <div class="p-card" [style.background]="c('card')" [style.border-radius.px]="radius().card">
                       <div class="p-line"><span>Обед</span><b>−45</b></div>
                       <div class="p-line"><span>Такси</span><b>−35</b></div>
-                      <small [style.color]="c('muted')">…до {{ prop(b, 'limit', 30) }} записей</small>
+                      <small [style.color]="c('muted')">Вкладки «Расходы / Приходы», по {{ prop(b, 'limit', 30) }} записей, дальше при прокрутке</small>
                     </div>
                   }
                   @case ('banner') {

@@ -1,5 +1,7 @@
 """Checkout with quantity and price per unit; partial purchases; «что купили» and spending by category."""
 
+from decimal import Decimal
+
 from tests.conftest import circle_with_members
 
 
@@ -295,3 +297,53 @@ async def test_a_category_of_my_own_lists_what_its_month_sum_is_made_of(make_use
     assert r.status_code == 200, r.text
     assert r.json()["total"] == spent == "110.00"
     assert {x["title"] for x in r.json()["items"]} == {"Обед", "Кофе"}
+
+
+async def test_a_request_can_be_closed_for_nothing(make_user):
+    """Given as a present, or someone else paid: the receipt is 0 and nobody owes anybody."""
+    owner = await make_user("Мама")
+    buyer = await make_user("Сын")
+    circle_id = await circle_with_members(owner, buyer)
+    cake = await _add(owner, circle_id, "Торт")
+    milk = await _add(owner, circle_id, "Молоко")
+    await _claim_all(buyer, circle_id)
+
+    # Without a price and without a total it is still a mistake.
+    r = await buyer.post(f"/circles/{circle_id}/expenses/checkout", json={"purchased": [{"item_id": cake["id"]}]})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "amount_required"
+    # A total of 0 next to a price is a contradiction.
+    r = await buyer.post(
+        f"/circles/{circle_id}/expenses/checkout",
+        json={"purchased": [{"item_id": cake["id"], "price": "50"}], "amount": "0"},
+    )
+    assert r.status_code == 400 and r.json()["error"]["code"] == "amount_below_prices"
+    # 0 for nothing bought is not a purchase.
+    r = await buyer.post(f"/circles/{circle_id}/expenses/checkout", json={"amount": "0"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "amount_required"
+
+    r = await buyer.post(
+        f"/circles/{circle_id}/expenses/checkout",
+        json={"purchased": [{"item_id": cake["id"]}], "amount": "0", "return_unpurchased": False},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["expense"]["amount"] == "0.00"
+    assert (await _item(owner, circle_id, cake["id"]))["status"] == "purchased"
+    assert (await _item(owner, circle_id, milk["id"]))["status"] != "purchased"
+
+    # Or a price of 0 on the line itself, with no total.
+    r = await buyer.post(
+        f"/circles/{circle_id}/expenses/checkout",
+        json={"purchased": [], "extra_items": [{"title": "Цветы", "price": "0"}], "return_unpurchased": False},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["expense"]["amount"] == "0.00"
+
+    summary = (await owner.get(f"/circles/{circle_id}/reports/summary")).json()
+    assert Decimal(summary["total"]) == 0
+    bought = (await owner.get(f"/circles/{circle_id}/reports/purchases")).json()
+    # Free, not «без цены».
+    assert sorted((x["title"], x["amount"]) for x in bought["items"]) == [("Торт", "0.00"), ("Цветы", "0.00")]
+    assert bought["unpriced"] == 0
+    balances = await owner.get(f"/circles/{circle_id}/balances")
+    assert balances.status_code == 200, balances.text
+    assert all(Decimal(b["amount"]) == 0 for b in balances.json()["balances"])

@@ -63,7 +63,10 @@ class ExtraItemIn(_BoughtLine):
 class CheckoutIn(ApiModel):
     purchased: list[PurchasedItemIn] = Field(default_factory=list, max_length=200)
     extra_items: list[ExtraItemIn] = Field(default_factory=list, max_length=100)
-    amount: PositiveMoney | None = Field(default=None, description="Сумма по чеку. Если не указана — сумма цен позиций")
+    amount: Money | None = Field(
+        default=None,
+        description="Сумма по чеку. Без неё — сумма цен позиций. 0 — достались даром (подарили, оплатил другой)",
+    )
     spent_at: UtcDateTime | None = None
     place: str | None = Field(default=None, max_length=120)
     category_id: int | None = None
@@ -92,7 +95,7 @@ class CheckoutGroupIn(ApiModel):
     extra_items: list[ExtraItemIn] = Field(
         default_factory=list, max_length=100, description="Купленное без заявки — записывается на этот круг"
     )
-    amount: PositiveMoney | None = Field(default=None, description="Сумма по чеку для этого круга")
+    amount: Money | None = Field(default=None, description="Сумма по чеку для этого круга; 0 — достались даром")
     category_id: int | None = None
     shared: bool = True
 
