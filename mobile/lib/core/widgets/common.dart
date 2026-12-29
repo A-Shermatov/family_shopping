@@ -387,3 +387,48 @@ Future<bool> confirm(BuildContext context, {required String title, String? text,
   );
   return result ?? false;
 }
+
+/// Two or three tabs in one rounded bar, like «Чеки / Что купили» or «Расходы / Приходы».
+class SegmentSwitch extends StatelessWidget {
+  const SegmentSwitch({super.key, required this.labels, required this.selected, required this.onSelect});
+
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: c.sunk, borderRadius: BorderRadius.circular(context.shape.cardLike(16))),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++)
+            Expanded(
+              child: Material(
+                color: i == selected ? c.acc : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => onSelect(i),
+                  child: SizedBox(
+                    height: 40,
+                    child: Center(
+                      child: Text(
+                        labels[i],
+                        style: TextStyle(
+                          color: i == selected ? c.accFg : c.text,
+                          fontWeight: i == selected ? FontWeight.w800 : FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,4 +1,5 @@
 import 'package:family_shopping/core/models.dart';
+import 'package:family_shopping/core/paging/paged.dart';
 import 'package:family_shopping/core/providers.dart';
 import 'package:family_shopping/core/theme/app_theme.dart';
 import 'package:family_shopping/core/ui_remote/ui_bundle.dart';
@@ -55,7 +56,11 @@ List<Override> _base(SharedPreferences prefs, UiBundle bundle, {Circle? circle, 
       authControllerProvider.overrideWith(() => _SignedIn(me)),
     ];
 
-Future<void> _pump(WidgetTester tester, UiBundle bundle) async {
+Future<void> _pump(WidgetTester tester, UiBundle bundle, {List<Expense> expenses = const [], List<Income> incomes = const []}) async {
+  // Tall enough for the whole feed, so nothing waits below the fold.
+  tester.view.physicalSize = const Size(800, 2000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   await tester.pumpWidget(ProviderScope(
@@ -72,8 +77,8 @@ Future<void> _pump(WidgetTester tester, UiBundle bundle) async {
             'family': <Object>[],
             'days': <Object>[],
           })),
-      recentExpensesProvider.overrideWith((ref, id) async => const <Expense>[]),
-      recentIncomesProvider.overrideWith((ref, id) async => const <Income>[]),
+      recentExpensesProvider.overrideWith(() => _Expenses(expenses)),
+      recentIncomesProvider.overrideWith(() => _Incomes(incomes)),
       incomeBalanceProvider.overrideWith((ref, id) async => IncomeBalance.fromJson({
             'currency': 'TJS',
             'balance': '0.00',
@@ -100,6 +105,7 @@ UiBundle _withScreen(Map<String, Object?> screen) => UiBundle.fromJson({
 void main() {
   setUpAll(() => initializeDateFormatting('ru'));
   _stage4Tests();
+  _feedTests();
 
   group('parsing', () {
     test('unknown blocks, actions and fab buttons are skipped', () {
@@ -184,13 +190,13 @@ void main() {
 
     // Closing the banner hides it for good on this phone.
     await tester.tap(find.byTooltip('Скрыть'));
+
     await tester.pumpAndSettle();
     expect(find.text('Новая тема!'), findsNothing);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('ui.dismissed'), ['hello']);
   });
 }
-
 
 final _family = Circle.fromJson({
   'id': 2,
@@ -204,13 +210,13 @@ final _family = Circle.fromJson({
 });
 
 Me _me({required DateTime createdAt}) => Me.fromJson({
+
       'id': 1,
       'phone': '+992930000001',
       'name': 'Азамат',
       'is_platform_admin': false,
       'created_at': createdAt.toUtc().toIso8601String(),
     });
-
 
 void _stage4Tests() {
   group('stage 4', () {
@@ -291,6 +297,69 @@ void _stage4Tests() {
       expect(find.text('Всем'), findsOneWidget);
       expect(find.text('Только владельцам'), findsNothing); // a member here
       expect(find.text('Вы у нас недавно'), findsOneWidget);
+    });
+  });
+}
+
+class _Expenses extends RecentExpenses {
+  _Expenses(this.rows);
+
+  final List<Expense> rows;
+
+  @override
+  Future<PageResult<Expense>> fetchPage(int circleId, Object? next) async => PageResult(rows, null);
+}
+
+class _Incomes extends RecentIncomes {
+  _Incomes(this.rows);
+
+  final List<Income> rows;
+
+  @override
+  Future<PageResult<Income>> fetchPage(int circleId, Object? next) async => PageResult(rows, null);
+}
+
+Expense _expense(int id, String title, DateTime at) => Expense.fromJson({
+      'id': id,
+      'amount': '10.00',
+      'currency': 'TJS',
+      'title': title,
+      'spent_at': at.toUtc().toIso8601String(),
+      'has_receipt': false,
+      'lines': <Object>[],
+    });
+
+Income _income(int id, String title, DateTime at) => Income.fromJson({
+      'id': id,
+      'amount': '500.00',
+      'currency': 'TJS',
+      'title': title,
+      'received_at': at.toUtc().toIso8601String(),
+    });
+
+void _feedTests() {
+  group('«Обзор»', () {
+    testWidgets('expenses and incomes are two tabs, each latest operation first', (tester) async {
+      final today = DateTime.now();
+      DateTime at(int h, int m) => DateTime(today.year, today.month, today.day, h, m);
+      await _pump(
+        tester,
+        UiBundle.builtIn,
+        // As they could arrive: in the order they were added, not by time.
+        expenses: [_expense(3, 'Проезд', at(7, 22)), _expense(2, 'Годовой тариф', at(16, 37)), _expense(1, 'Обед', at(12, 5))],
+        incomes: [_income(5, 'Аванс', at(9, 56)), _income(4, 'Верну деньги', at(9, 55))],
+      );
+      double y(String text) => tester.getTopLeft(find.text(text)).dy;
+
+      expect(find.text('Аванс'), findsNothing);
+      expect(y('Годовой тариф') < y('Обед') && y('Обед') < y('Проезд'), isTrue);
+      expect(find.textContaining('СЕГОДНЯ · 30 '), findsOneWidget);
+
+      await tester.tap(find.text('Приходы'));
+      await tester.pumpAndSettle();
+      expect(find.text('Проезд'), findsNothing);
+      expect(y('Аванс') < y('Верну деньги'), isTrue);
+      expect(find.textContaining('СЕГОДНЯ · +1'), findsOneWidget);
     });
   });
 }

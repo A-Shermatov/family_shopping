@@ -112,11 +112,18 @@ async def list_incomes(
         where.append("received_at < %s")
         params.append(date_to)
     if cursor is not None:
-        where.append("id < %s")
-        params.append(cursor)
+        # Newest operation first; the cursor is the id of the last row seen, so ties on the
+        # timestamp are broken by id. A row deleted since then only knows its id.
+        at = await fetch_one(conn, "SELECT received_at FROM incomes WHERE id = %s", (cursor,))
+        if at is None:
+            where.append("id < %s")
+            params.append(cursor)
+        else:
+            where.append("(received_at < %s OR (received_at = %s AND id < %s))")
+            params.extend([at["received_at"], at["received_at"], cursor])
     return await fetch_all(
         conn,
-        f"SELECT {INCOME_COLUMNS} FROM incomes WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %s",
+        f"SELECT {INCOME_COLUMNS} FROM incomes WHERE {' AND '.join(where)} ORDER BY received_at DESC, id DESC LIMIT %s",
         (*params, limit),
     )
 

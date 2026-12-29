@@ -80,3 +80,40 @@ async def test_purchases_page_by_offset_with_totals_of_all(make_user):
         titles += [x["title"] for x in (await owner.get(url, params={"limit": 2, "offset": offset})).json()["items"]]
     assert sorted(titles) == [f"Расход {n}" for n in range(5)]
     assert (await owner.get(url)).json()["next_offset"] is None  # no limit: everything at once
+
+
+async def _walk(user, url, limit):
+    """Every page of a cursor list, as titles."""
+    seen, cursor = [], None
+    while True:
+        params = {"limit": limit, **({"cursor": cursor} if cursor else {})}
+        page = (await user.get(url, params=params)).json()
+        seen += [x["title"] for x in page["items"]]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            return seen
+
+
+async def test_expenses_and_incomes_go_by_the_operation_time(make_user):
+    """An entry written later for an earlier time takes its place by time, not by when it was added."""
+    me = await make_user()
+    pid = (await me.post("/circles/personal", json={"currency": "TJS"})).json()["id"]
+    day = "2026-12-20T{}:00+05:00"
+    for title, at in [
+        ("Проезд", "07:22"),
+        ("Тариф", "16:37"),
+        ("Обед", "12:05"),
+        ("Ещё обед", "12:05"),
+        ("Вчера", None),
+    ]:
+        spent_at = day.format(at) if at else "2026-12-19T20:00:00+05:00"
+        r = await me.post(f"/circles/{pid}/expenses", json={"amount": "10", "title": title, "spent_at": spent_at})
+        assert r.status_code == 201, r.text
+    assert await _walk(me, f"/circles/{pid}/expenses", 2) == ["Тариф", "Ещё обед", "Обед", "Проезд", "Вчера"]
+
+    for title, at in [("Верну деньги", "09:55"), ("Аванс", "09:56"), ("Раньше всех", "06:00")]:
+        r = await me.post(
+            f"/circles/{pid}/incomes", json={"amount": "100", "title": title, "received_at": day.format(at)}
+        )
+        assert r.status_code == 201, r.text
+    assert await _walk(me, f"/circles/{pid}/incomes", 1) == ["Аванс", "Верну деньги", "Раньше всех"]

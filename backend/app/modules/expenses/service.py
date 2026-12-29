@@ -273,17 +273,31 @@ async def _checkout_circle(
             data = extra.model_dump()
             explicit = data.pop("shared")
             data["purchased_at"] = spent_at
+            if amount == ZERO:  # a free receipt: the thing cost 0, not «без цены»
+                data["price"] = ZERO
             item_id = await items_service.create_unplanned(conn, m.circle_id, m.user_id, data)
             lines.append((item_id, extra.price, share_line(explicit, False)))
 
         priced_sum = sum((price for _, price, _ in lines if price is not None), ZERO)
         total = amount if amount is not None else priced_sum
-        if total <= 0:
+        # A receipt of 0 is said out loud: a total of 0, or every line priced 0. The things were given,
+        # or someone else paid for them.
+        if amount == ZERO and priced_sum > ZERO:
+            raise BadRequest(
+                "Итог по чеку 0, а у позиций есть цены. Уберите цены или исправьте итог",
+                code="amount_below_prices",
+                details={"circle_id": m.circle_id},
+            )
+        every_line_zero = bool(lines) and all(price == ZERO for _, price, _ in lines)
+        free = bool(lines) and (amount == ZERO or (amount is None and every_line_zero))
+        if total <= 0 and not free:
             raise BadRequest(
                 "Укажите сумму по чеку или цены позиций",
                 code="amount_required",
                 details={"circle_id": m.circle_id},
             )
+        if free:  # every line cost 0, not «без цены»
+            lines = [(item_id, ZERO, line_shared) for item_id, _, line_shared in lines]
         shared_amount = _shared_part(total, lines, shared)
 
         expense_id = await repo.insert_expense(
@@ -305,7 +319,9 @@ async def _checkout_circle(
         if lines:
             await repo.insert_lines(conn, expense_id, lines)
         if purchased:
-            await items_service.mark_bought(conn, [p.bought() for p in purchased], m.user_id)
+            await items_service.mark_bought(
+                conn, [p.bought() | ({"price": ZERO} if free else {}) for p in purchased], m.user_id
+            )
 
     bought = {p.item_id for p in purchased}
     leftover = [r for r in mine if r["id"] not in bought]

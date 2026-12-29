@@ -261,10 +261,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       final ownsTotal = multi ? bought.contains(circle) : circle.id == main.id;
       final amount = ownsTotal && _amountEdited(circle.id) ? moneyForApi(_amounts[circle.id]!.text) : null;
       final category = ownsTotal ? _categoryIds[circle.id] : null;
-      if ((purchased.isNotEmpty || extras.isNotEmpty) && amount == null && _subtotal(circle.id, mine) <= 0) {
+      // A price of 0 typed in is an answer too: the things were given, or someone else paid.
+      final anyPriceTyped = [...purchased, ...extras].any((l) => l['price'] != null || l['unit_price'] != null);
+      if ((purchased.isNotEmpty || extras.isNotEmpty) && amount == null && _subtotal(circle.id, mine) <= 0 && !anyPriceTyped) {
         throw ApiError(
           'validation',
-          multi ? 'Укажите цены позиций или итог по чеку для «${circle.name}»' : 'Укажите цены позиций или общую сумму по чеку',
+          multi
+              ? 'Укажите цены позиций или итог по чеку для «${circle.name}». Если подарили или оплатил другой, итог 0'
+              : 'Укажите цены позиций или общую сумму по чеку. Если подарили или оплатил другой, сумма 0',
         );
       }
       groups.add({

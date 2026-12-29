@@ -58,11 +58,11 @@ def decode_access_token(token: str) -> dict[str, Any]:
     try:
         payload = jwt.decode(token, settings.jwt_secret.get_secret_value(), algorithms=[settings.jwt_algorithm])
     except jwt.ExpiredSignatureError as exc:
-        raise Unauthorized("Access token expired", code="token_expired") from exc
+        raise Unauthorized("Сессия истекла, войдите снова", code="token_expired") from exc
     except jwt.PyJWTError as exc:
-        raise Unauthorized("Invalid access token", code="token_invalid") from exc
+        raise Unauthorized("Войдите снова", code="token_invalid") from exc
     if payload.get("type") != "access":
-        raise Unauthorized("Invalid access token", code="token_invalid")
+        raise Unauthorized("Войдите снова", code="token_invalid")
     return payload
 
 

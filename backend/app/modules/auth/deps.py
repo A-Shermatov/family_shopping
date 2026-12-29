@@ -39,7 +39,7 @@ async def authenticate(token: str) -> CurrentUser:
     try:
         user_id = int(payload["sub"])
     except (KeyError, ValueError) as exc:
-        raise Unauthorized("Invalid access token", code="token_invalid") from exc
+        raise Unauthorized("Войдите снова", code="token_invalid") from exc
 
     async with db.connection() as conn:
         user = await users_service.get_by_id(conn, user_id)

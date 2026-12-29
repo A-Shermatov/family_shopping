@@ -76,6 +76,7 @@ class _IncomeFormState extends ConsumerState<_IncomeForm> {
       if (_receivedAt != null) 'received_at': _receivedAt!.toUtc().toIso8601String(),
     });
     ref.invalidate(recentIncomesProvider(circle.id));
+    ref.read(personalFeedIncomesProvider.notifier).state = true; // show where it went
     ref.invalidate(incomeBalanceProvider(circle.id));
     if (mounted) Navigator.of(context).pop();
     showMessage('Приход: +${formatMoney(amount, compact: true)} ${currencyLabel(circle.currency)}'
