@@ -8,8 +8,10 @@ import '../../core/ui_remote/ui_blocks.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
 import '../../core/ui_remote/ui_bundle.dart';
+import '../auth/auth_controller.dart';
 import '../circles/circles_data.dart';
-import 'category_sheets.dart';
+import '../expenses/expenses_data.dart';
+import 'category_report_screen.dart';
 import 'personal_data.dart';
 
 /// «Мои расходы»: личное по категориям (с лимитами) и моя часть в семейных кругах.
@@ -44,6 +46,23 @@ class _MyReportScreenState extends ConsumerState<MyReportScreen> {
     final now = DateTime.now();
     final monthDate = DateTime(now.year, now.month - _monthsBack);
     final monthName = DateFormat('LLLL y', 'ru').format(monthDate);
+    final monthLabel = monthName[0].toUpperCase() + monthName.substring(1);
+    final meId = ref.watch(authControllerProvider).valueOrNull?.id;
+
+    /// A category or a family circle, line by line for the month.
+    void open(String title, Circle circle, PurchaseFilter base, {int? categoryId, String? note}) => pushOverMenu<void>(
+          context,
+          (_) => CategoryReportScreen(
+            title: title,
+            monthLabel: monthLabel,
+            circle: circle,
+            month: _month,
+            monthDate: monthDate,
+            base: base,
+            categoryId: categoryId,
+            note: note,
+          ),
+        );
 
     final body = async.when(
       loading: () => const LoadingView(),
@@ -125,7 +144,7 @@ class _MyReportScreenState extends ConsumerState<MyReportScreen> {
                 ],
               ),
             ),
-            SectionLabel('По категориям', trailing: personal == null ? null : Text('нажмите — лимит', style: TextStyle(color: c.muted, fontSize: 12))),
+            SectionLabel('По категориям', trailing: Text('нажмите — подробно и лимит', style: TextStyle(color: c.muted, fontSize: 12))),
             if (s.categories.isEmpty && (!_all || s.family.isEmpty))
               EmptyView(icon: Icons.pie_chart_outline_rounded, title: uiText(ref, 'my_report.empty_title', 'В этом месяце расходов нет'))
             else
@@ -143,9 +162,14 @@ class _MyReportScreenState extends ConsumerState<MyReportScreen> {
                         scale: maxCat,
                         currency: cur,
                         brightness: b,
-                        onTap: personal == null || cat.categoryId == null
+                        onTap: personal == null
                             ? null
-                            : () => editCategoryById(context, ref, personal, cat.categoryId!),
+                            : () => open(
+                                  cat.name,
+                                  personal,
+                                  cat.categoryId == null ? const PurchaseFilter(uncategorized: true) : PurchaseFilter(categoryId: cat.categoryId),
+                                  categoryId: cat.categoryId,
+                                ),
                       ),
                     if (_all)
                       for (final f in s.family)
@@ -159,6 +183,21 @@ class _MyReportScreenState extends ConsumerState<MyReportScreen> {
                           scale: maxCat,
                           currency: cur,
                           brightness: b,
+                          onTap: () {
+                            final circle = circles.where((x) => x.id == f.$1).firstOrNull;
+                            if (circle == null) return;
+                            final share = f.$4 == 'share';
+                            open(
+                              share ? 'Доля в «${f.$2}»' : 'Оплатил в «${f.$2}»',
+                              circle,
+                              // «Оплатил»: only what I paid; «Доля»: the circle's purchases my part comes from.
+                              share && circle.canViewReports ? const PurchaseFilter() : PurchaseFilter(paidBy: meId),
+                              note: share
+                                  ? 'Ваша доля ${formatMoney(f.$3, compact: true)} $cur — это ваши траты «себе» и равная часть того, что делим. '
+                                      '${circle.canViewReports ? 'Ниже все покупки круга за месяц.' : 'Ниже то, что оплатили вы.'}'
+                                  : 'Всё, что вы оплатили в этом круге за месяц.',
+                            );
+                          },
                         ),
                   ],
                 ),

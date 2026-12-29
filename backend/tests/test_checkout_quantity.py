@@ -277,3 +277,21 @@ async def test_one_trip_over_several_circles_takes_quantity_and_rest(make_user):
     r = await owner.get(f"/circles/{work}/items")
     rest = [i for i in r.json()["items"] if i["status"] == "open"]
     assert [(i["title"], i["quantity"]) for i in rest] == [("Чай", "2.000")]
+
+
+async def test_a_category_of_my_own_lists_what_its_month_sum_is_made_of(make_user):
+    me = await make_user()
+    pid = (await me.post("/circles/personal", json={})).json()["id"]
+    cats = {c["name"]: c["id"] for c in (await me.get(f"/circles/{pid}/categories")).json()}
+    food = cats["Еда вне дома"]
+    for amount, title in (("60", "Обед"), ("50", "Кофе")):
+        r = await me.post(f"/circles/{pid}/expenses", json={"amount": amount, "title": title, "category_id": food})
+        assert r.status_code == 201, r.text
+    await me.post(f"/circles/{pid}/expenses", json={"amount": "20", "title": "Автобус", "category_id": cats["Проезд"]})
+
+    spending = (await me.get("/me/spending")).json()
+    spent = next(c["spent"] for c in spending["categories"] if c["category_id"] == food)
+    r = await me.get(f"/circles/{pid}/reports/purchases", params={"category_id": food})
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == spent == "110.00"
+    assert {x["title"] for x in r.json()["items"]} == {"Обед", "Кофе"}
