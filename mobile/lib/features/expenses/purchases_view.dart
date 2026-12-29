@@ -60,7 +60,7 @@ class _PurchasesListState extends ConsumerState<PurchasesList> {
     final circle = widget.circle;
     final key = (circle.id, widget.range, _filter);
     final async = ref.watch(purchasesProvider(key));
-    final members = circle.canViewReports ? ref.watch(membersProvider(circle.id)).valueOrNull : null;
+    final members = circle.canViewReports && !circle.isPersonal ? ref.watch(membersProvider(circle.id)).valueOrNull : null;
     final who = members?.where((m) => m.user.id == _filter.paidBy).map((m) => m.user.displayName).firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -100,7 +100,7 @@ class _PurchasesListState extends ConsumerState<PurchasesList> {
                 ),
                 const SizedBox(width: 6),
               ],
-              if (circle.canViewReports && widget.base.paidBy == null) ...[
+              if (circle.canViewReports && !circle.isPersonal && widget.base.paidBy == null) ...[
                 ChoicePill(label: who ?? 'Кто купил', selected: who != null, onTap: _pickPerson),
                 const SizedBox(width: 6),
               ],
