@@ -97,11 +97,14 @@ async def report_purchases(
     paid_by: int | None = None,
     item_type: Literal["product", "service"] | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int | None, Query(ge=1, le=1000)] = None,
 ) -> PurchasesOut:
     """Everything bought in a period, line by line (default: last 30 days).
 
     Filters: a category (or ``uncategorized``), who paid, goods or services, words in the title.
-    Without report access only what I paid for.
+    Without report access only what I paid for. Page by page with ``offset`` and ``limit``
+    (no limit — all rows at once); the totals are always of all matching rows.
     """
     return await service.purchases(
         m,
@@ -112,6 +115,8 @@ async def report_purchases(
         paid_by=paid_by,
         item_type=item_type,
         query=q,
+        offset=offset,
+        limit=limit,
     )
 
 

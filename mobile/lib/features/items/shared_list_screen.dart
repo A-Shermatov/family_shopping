@@ -18,6 +18,7 @@ import '../circles/circle_switcher.dart';
 import '../circles/circles_data.dart';
 import '../personal/quick_expense_sheet.dart';
 import 'add_item_sheet.dart';
+import '../../core/paging/paged.dart';
 import 'day_groups.dart';
 import 'item_details_sheet.dart';
 import 'item_tile.dart';
@@ -114,6 +115,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
     if (!mounted || ids.isEmpty) return;
     // Reload so the counters (tab, circle switcher) drop to 0; the dots stay for this visit.
     ref.invalidate(sharedItemsProvider(circleId));
+    ref.invalidate(sharedSummaryProvider(circleId));
     ref.invalidate(circlesProvider);
   }
 
@@ -289,18 +291,21 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
     ];
     final me = ref.watch(authControllerProvider).valueOrNull;
     final itemsAsync = ref.watch(sharedItemsProvider(circle.id));
-    final items = itemsAsync.valueOrNull ?? const <Item>[];
+    final items = itemsAsync.valueOrNull?.items ?? const <Item>[];
+    final hasMore = itemsAsync.valueOrNull?.hasMore ?? false;
+    // Totals of the whole list; what is loaded stands in until they arrive.
+    final summary = ref.watch(sharedSummaryProvider(circle.id)).valueOrNull;
     final open = newestFirst(items.where((i) => i.status == 'open'));
     _trackNew(circle, open, loaded: itemsAsync.hasValue && !itemsAsync.isLoading);
-    final todayAdded = addedToday(items.where((i) => !i.isPersonal));
+    final todayAdded = summary?.addedToday ?? addedToday(items.where((i) => !i.isPersonal));
     final freshCount = open.where((i) => _fresh.contains(i.id)).length;
     final taken = newestFirst(items.where((i) => i.status == 'assigned' && !i.isPersonal));
     final shown = open.where(_matches).toList();
     // Urgent ones sit in their own block on top, whatever the date, shop or filter.
     final urgentShown = shown.where((i) => i.isUrgent).toList();
     final restShown = shown.where((i) => !i.isUrgent).toList();
-    final sum = open.fold<double>(0, (s, i) => s + (parseMoney(i.price) ?? 0));
-    final urgent = open.where((i) => i.isUrgent).length;
+    final sum = parseMoney(summary?.openSum) ?? open.fold<double>(0, (s, i) => s + (parseMoney(i.price) ?? 0));
+    final urgent = summary?.urgent ?? open.where((i) => i.isUrgent).length;
     _selected.removeWhere((id) => !open.any((i) => i.id == id));
     final allSelected = shown.isNotEmpty && shown.every((i) => _selected.contains(i.id));
 
@@ -323,7 +328,10 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
           SafeArea(
         bottom: false,
         child: RefreshIndicator(
-          onRefresh: () => ref.refresh(sharedItemsProvider(circle.id).future),
+          onRefresh: () {
+            ref.invalidate(sharedSummaryProvider(circle.id));
+            return ref.refresh(sharedItemsProvider(circle.id).future);
+          },
           child: ListView(
             padding: EdgeInsets.fromLTRB(16, 12, 16, bottomClearance(context) + 90),
             children: [
@@ -369,7 +377,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
               const SizedBox(height: 14),
               const UiSlot('shared_list_top', bottom: 14), // banners from the admin panel, if any
               _Hero(
-                count: open.length,
+                count: summary?.open ?? open.length,
                 sum: sum,
                 urgent: urgent,
                 currency: circle.currency,
@@ -431,7 +439,7 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
                       ),
                     ),
                 ],
-                if (shown.isEmpty && pending.isEmpty)
+                if (shown.isEmpty && pending.isEmpty && !hasMore)
                   EmptyView(
                       icon: Icons.check_circle_outline_rounded,
                       title: uiText(ref, 'shared_list.empty_title', 'Всё куплено'),
@@ -486,6 +494,13 @@ class _SharedListScreenState extends ConsumerState<SharedListScreen> with Widget
                       for (final item in group.items) _openTile(circle, item),
                   ],
                 ],
+                // Older requests load as the list is scrolled to its end.
+                LoadMoreFooter(
+                  hasMore: hasMore,
+                  loading: itemsAsync.isLoading,
+                  error: itemsAsync.hasError && items.isNotEmpty ? itemsAsync.error : null,
+                  onLoadMore: () => loadMoreShared(ref, circle.id),
+                ),
                 if (taken.isNotEmpty) ...[
                   const SectionLabel('Уже взяли'),
                   for (final item in taken)

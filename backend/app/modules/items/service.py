@@ -14,6 +14,7 @@ from app.modules.items.schemas import (
     CategoryOut,
     ClaimOut,
     ItemOut,
+    ItemsSummaryOut,
     RecurringOut,
     SuggestionOut,
     UnavailableItem,
@@ -157,6 +158,19 @@ async def list_items(
         next_cursor = rows[limit - 1]["id"] if len(rows) > limit else None
         seen = await repo.seen_at(conn, m.user_id, m.circle_id)
         return await items_out(conn, m, rows[:limit], seen=seen), next_cursor
+
+
+async def summary(m: Membership) -> ItemsSummaryOut:
+    start, end = localtime.day_bounds()
+    async with db.connection() as conn:
+        row = await repo.list_summary(conn, m.circle_id, m.user_id, start, end)
+    return ItemsSummaryOut(
+        open=int(row["open"]),
+        urgent=int(row["urgent"]),
+        open_sum=Decimal(row["open_sum"]),
+        taken=int(row["taken"]),
+        added_today=int(row["added_today"]),
+    )
 
 
 async def mark_seen(m: Membership) -> None:

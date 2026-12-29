@@ -241,8 +241,9 @@ class PurchasesOut(ApiModel):
     total: Money = Field(description="Сумма показанных строк")
     count: int = Field(description="Сколько строк")
     unpriced: int = Field(description="Позиции без цены")
-    truncated: bool = Field(description="Строк больше, чем показано: сузьте период")
-    items: list[PurchaseRowOut]
+    truncated: bool = Field(description="Покупок за период больше, чем можно разобрать за раз: сузьте период")
+    items: list[PurchaseRowOut] = Field(description="Строки страницы: с offset, не больше limit")
+    next_offset: int | None = Field(default=None, description="offset следующей страницы; null — это последняя")
 
 
 class BudgetOut(ApiModel):

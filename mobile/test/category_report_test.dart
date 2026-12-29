@@ -1,4 +1,5 @@
 import 'package:family_shopping/core/models.dart';
+import 'package:family_shopping/core/paging/paged.dart';
 import 'package:family_shopping/core/theme/app_theme.dart';
 import 'package:family_shopping/features/expenses/expenses_data.dart';
 import 'package:family_shopping/features/personal/category_report_screen.dart';
@@ -61,6 +62,19 @@ Purchases _purchases() => Purchases.fromJson({
       ],
     });
 
+class _FakePaged extends PurchasesPaged {
+  _FakePaged(this.onAsk);
+
+  final void Function(PurchaseFilter) onAsk;
+
+  @override
+  Future<PageResult<PurchaseRow>> fetchPage((int, ReportRange, PurchaseFilter) arg, Object? next) async {
+    onAsk(arg.$3);
+    final p = _purchases();
+    return PageResult(p.items, null, meta: p);
+  }
+}
+
 void main() {
   setUpAll(() => initializeDateFormatting('ru'));
 
@@ -69,10 +83,7 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         spendingProvider.overrideWith((ref, month) async => _spending()),
-        purchasesProvider.overrideWith((ref, args) async {
-          asked = args.$3;
-          return _purchases();
-        }),
+        purchasesPagedProvider.overrideWith(() => _FakePaged((f) => asked = f)),
       ],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),

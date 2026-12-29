@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/models.dart';
+import '../../core/paging/paged.dart';
 import '../../core/providers.dart';
 
 class CheckoutResult {
@@ -40,20 +41,25 @@ class ExpensesRepository {
     );
   }
 
-  Future<List<Expense>> list(int circleId, {DateTime? from, DateTime? to}) async {
+  /// One page of receipts, newest first; [cursor] is the previous page's `next_cursor`.
+  Future<PageResult<Expense>> list(int circleId, {DateTime? from, DateTime? to, int? cursor, int limit = 30}) async {
     final r = await _api.get<Json>('/circles/$circleId/expenses', query: {
       if (from != null) 'date_from': from.toUtc().toIso8601String(),
       if (to != null) 'date_to': to.toUtc().toIso8601String(),
-      'limit': 100,
+      if (cursor != null) 'cursor': cursor,
+      'limit': limit,
     });
-    return [for (final j in r['items'] as List) Expense.fromJson(j as Json)];
+    return PageResult([for (final j in r['items'] as List) Expense.fromJson(j as Json)], r['next_cursor'] as int?);
   }
 
   Future<Expense> get(int circleId, int expenseId) async => Expense.fromJson(await _api.get<Json>('/circles/$circleId/expenses/$expenseId'));
 
   /// «Что купили»: every bought item of the period, with the filter's conditions.
-  Future<Purchases> purchases(int circleId, DateTime from, DateTime to, PurchaseFilter f) async => Purchases.fromJson(
+  /// [limit] null — every row at once (for the view grouped by name).
+  Future<Purchases> purchases(int circleId, DateTime from, DateTime to, PurchaseFilter f, {int offset = 0, int? limit}) async => Purchases.fromJson(
         await _api.get<Json>('/circles/$circleId/reports/purchases', query: {
+          if (offset > 0) 'offset': offset,
+          if (limit != null) 'limit': limit,
           'date_from': from.toUtc().toIso8601String(),
           'date_to': to.toUtc().toIso8601String(),
           if (f.categoryId != null) 'category_id': f.categoryId,
@@ -132,9 +138,15 @@ final reportSummaryProvider = FutureProvider.autoDispose.family<ReportSummary, (
   (ref, args) => ref.watch(expensesRepositoryProvider).summary(args.$1, args.$2.from, args.$2.to),
 );
 
-final expensesListProvider = FutureProvider.autoDispose.family<List<Expense>, (int, ReportRange)>(
-  (ref, args) => ref.watch(expensesRepositoryProvider).list(args.$1, from: args.$2.from, to: args.$2.to),
-);
+/// Receipts of a circle for a period, loaded page by page as the list is scrolled.
+class ExpensesPaged extends PagedNotifier<Expense, (int, ReportRange)> {
+  @override
+  Future<PageResult<Expense>> fetchPage((int, ReportRange) arg, Object? next) =>
+      ref.read(expensesRepositoryProvider).list(arg.$1, from: arg.$2.from, to: arg.$2.to, cursor: next as int?);
+}
+
+final expensesListProvider =
+    NotifierProvider.autoDispose.family<ExpensesPaged, PagedState<Expense>, (int, ReportRange)>(ExpensesPaged.new);
 
 /// Conditions of «Что купили». Equal filters share one request.
 class PurchaseFilter {
@@ -169,9 +181,26 @@ class PurchaseFilter {
   int get hashCode => Object.hash(categoryId, uncategorized, paidBy, itemType, query);
 }
 
+/// «Что купили» all at once: for the view grouped by name.
 final purchasesProvider = FutureProvider.autoDispose.family<Purchases, (int, ReportRange, PurchaseFilter)>(
   (ref, args) => ref.watch(expensesRepositoryProvider).purchases(args.$1, args.$2.from, args.$2.to, args.$3),
 );
+
+/// «Что купили» page by page; [PagedState.meta] is the first page with the totals of all rows.
+class PurchasesPaged extends PagedNotifier<PurchaseRow, (int, ReportRange, PurchaseFilter)> {
+  static const pageSize = 40;
+
+  @override
+  Future<PageResult<PurchaseRow>> fetchPage((int, ReportRange, PurchaseFilter) arg, Object? next) async {
+    final p = await ref
+        .read(expensesRepositoryProvider)
+        .purchases(arg.$1, arg.$2.from, arg.$2.to, arg.$3, offset: next as int? ?? 0, limit: pageSize);
+    return PageResult(p.items, p.nextOffset, meta: p);
+  }
+}
+
+final purchasesPagedProvider = NotifierProvider.autoDispose
+    .family<PurchasesPaged, PagedState<PurchaseRow>, (int, ReportRange, PurchaseFilter)>(PurchasesPaged.new);
 
 final expenseProvider = FutureProvider.autoDispose.family<Expense, (int, int)>(
   (ref, args) => ref.watch(expensesRepositoryProvider).get(args.$1, args.$2),

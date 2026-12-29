@@ -15,6 +15,17 @@ def today() -> date:
     return utcnow().replace(tzinfo=UTC).astimezone(_tz()).date()
 
 
+def day_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
+    """[start, end) of the current local day as naive UTC datetimes."""
+    local = (now or utcnow()).replace(tzinfo=UTC).astimezone(_tz())
+    start = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = start + timedelta(days=1)
+    return (
+        start.astimezone(UTC).replace(tzinfo=None),
+        end.astimezone(UTC).replace(tzinfo=None),
+    )
+
+
 def month_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
     """[start, end) of the current local month as naive UTC datetimes."""
     local = (now or utcnow()).replace(tzinfo=UTC).astimezone(_tz())

@@ -17,6 +17,7 @@ import '../family/family_data.dart';
 import '../items/items_data.dart';
 import '../lock/app_lock.dart';
 import '../personal/my_report_screen.dart';
+import '../../core/paging/paged.dart';
 import 'expenses_data.dart';
 import 'purchases_view.dart';
 
@@ -82,8 +83,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           onRefresh: () async {
             ref.invalidate(budgetProvider(circle.id));
             ref.invalidate(reportSummaryProvider((circle.id, _range)));
-            ref.invalidate(expensesListProvider((circle.id, _range)));
             ref.invalidate(purchasesProvider);
+            ref.invalidate(purchasesPagedProvider);
+            await ref.read(expensesListProvider((circle.id, _range)).notifier).reload();
           },
           child: ListView(
             padding: EdgeInsets.fromLTRB(16, 14, 16, bottomClearance(context) + 32),
@@ -399,11 +401,15 @@ class _ExpensesList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final async = ref.watch(expensesListProvider((circle.id, range)));
-    return async.when(
-      loading: () => const Padding(padding: EdgeInsets.all(24), child: LoadingView()),
-      error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(expensesListProvider((circle.id, range)))),
-      data: (list) => list.isEmpty
+    final key = (circle.id, range);
+    final page = ref.watch(expensesListProvider(key));
+    final list = page.items;
+    if (!page.loaded) {
+      return page.error != null
+          ? ErrorView(error: page.error!, onRetry: () => ref.read(expensesListProvider(key).notifier).loadMore())
+          : const Padding(padding: EdgeInsets.all(24), child: LoadingView());
+    }
+    return list.isEmpty
           ? EmptyView(icon: Icons.receipt_long_outlined, title: uiText(ref, 'reports.empty_title', 'Расходов за период нет'))
           : Column(
               children: [
@@ -436,9 +442,15 @@ class _ExpensesList extends ConsumerWidget {
                       ),
                     ),
                   ),
+                // The next receipts as the list is scrolled to its end.
+                LoadMoreFooter(
+                  hasMore: page.hasMore,
+                  loading: page.loading,
+                  error: page.error,
+                  onLoadMore: () => ref.read(expensesListProvider(key).notifier).loadMore(),
+                ),
               ],
-            ),
-    );
+            );
   }
 }
 

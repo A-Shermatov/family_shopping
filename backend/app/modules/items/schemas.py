@@ -98,6 +98,16 @@ class ItemOut(ApiModel):
     )
 
 
+class ItemsSummaryOut(ApiModel):
+    """Totals of the shared list, for the header while the list itself loads page by page."""
+
+    open: int = Field(description="Нужно купить")
+    urgent: int = Field(description="Из них срочных")
+    open_sum: Money = Field(description="Сумма цен того, что нужно купить")
+    taken: int = Field(description="Уже взяли (без моих хотелок)")
+    added_today: int = Field(description="Добавили сегодня (по местному времени)")
+
+
 class ItemIdsIn(ApiModel):
     item_ids: list[int] = Field(min_length=1, max_length=200)
 

@@ -24,6 +24,31 @@ class ItemsRepository {
     return [for (final j in r['items'] as List) Item.fromJson(j as Json)];
   }
 
+  /// One page of the shared list, newest first; [cursor] is the previous page's `next_cursor`.
+  Future<(List<Item>, int?)> page(int circleId, {required String status, bool? urgent, int? cursor, int limit = 200}) async {
+    final r = await _api.get<Json>('/circles/$circleId/items', query: {
+      'status': status,
+      if (urgent != null) 'urgent': urgent,
+      if (cursor != null) 'cursor': cursor,
+      'limit': limit,
+    });
+    return ([for (final j in r['items'] as List) Item.fromJson(j as Json)], r['next_cursor'] as int?);
+  }
+
+  /// Every page of one part of the shared list (urgent, taken: they stay short).
+  Future<List<Item>> all(int circleId, {required String status, bool? urgent}) async {
+    final out = <Item>[];
+    int? cursor;
+    do {
+      final (items, next) = await page(circleId, status: status, urgent: urgent, cursor: cursor);
+      out.addAll(items);
+      cursor = next;
+    } while (cursor != null);
+    return out;
+  }
+
+  Future<ItemsSummary> summary(int circleId) async => ItemsSummary.fromJson(await _api.get<Json>('/circles/$circleId/items/summary'));
+
   Future<Item> create(int circleId, Json body) async => Item.fromJson(await _api.post<Json>('/circles/$circleId/items', body));
 
   /// Several items in one request (one transaction, one push).
@@ -60,9 +85,46 @@ class ItemsRepository {
 
 final itemsRepositoryProvider = Provider((ref) => ItemsRepository(ref.watch(apiClientProvider)));
 
-/// The shared list (open + already taken) of a circle.
-final sharedItemsProvider = FutureProvider.autoDispose.family<List<Item>, int>(
-  (ref, circleId) => ref.watch(itemsRepositoryProvider).list(circleId),
+/// What the shared list has loaded: every urgent and taken item, and the newest
+/// [sharedPageSize] × pages of the rest. [hasMore] — older ones are still on the server.
+class SharedList {
+  const SharedList(this.items, {this.hasMore = false});
+
+  final List<Item> items;
+  final bool hasMore;
+}
+
+const sharedPageSize = 50;
+
+/// How many not-urgent open items each circle's shared list shows; it grows as the list is
+/// scrolled, and a reload (a change by anyone) keeps it, so the list doesn't jump back.
+final _sharedWanted = <int, int>{};
+
+/// The shared list (open + already taken) of a circle, loaded page by page: see [loadMoreShared].
+final sharedItemsProvider = FutureProvider.autoDispose.family<SharedList, int>((ref, circleId) async {
+  final repo = ref.watch(itemsRepositoryProvider);
+  final want = _sharedWanted[circleId] ?? sharedPageSize;
+  final fixed = Future.wait([repo.all(circleId, status: 'open', urgent: true), repo.all(circleId, status: 'assigned')]);
+  final rest = <Item>[];
+  int? cursor;
+  do {
+    final (items, next) = await repo.page(circleId, status: 'open', urgent: false, cursor: cursor, limit: (want - rest.length).clamp(1, 200));
+    rest.addAll(items);
+    cursor = next;
+  } while (cursor != null && rest.length < want);
+  final [urgent, taken] = await fixed;
+  return SharedList([...urgent, ...rest, ...taken], hasMore: cursor != null);
+});
+
+/// The end of the shared list came into view: the next [sharedPageSize] items.
+void loadMoreShared(WidgetRef ref, int circleId) {
+  _sharedWanted[circleId] = (_sharedWanted[circleId] ?? sharedPageSize) + sharedPageSize;
+  ref.invalidate(sharedItemsProvider(circleId));
+}
+
+/// The header of the shared list: totals of all of it, not only what is loaded.
+final sharedSummaryProvider = FutureProvider.autoDispose.family<ItemsSummary, int>(
+  (ref, circleId) => ref.watch(itemsRepositoryProvider).summary(circleId),
 );
 
 /// «Мой список»: what I took into work plus my own wishes.
@@ -112,5 +174,6 @@ final categoriesProvider = FutureProvider.autoDispose.family<List<Category>, int
 /// Refresh both lists after any change.
 void invalidateItems(WidgetRef ref, int circleId) {
   ref.invalidate(sharedItemsProvider(circleId));
+  ref.invalidate(sharedSummaryProvider(circleId));
   ref.invalidate(myItemsProvider(circleId));
 }

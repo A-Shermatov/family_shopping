@@ -120,6 +120,23 @@ async def list_items(
     )
 
 
+async def list_summary(
+    conn: aiomysql.Connection, circle_id: int, viewer_id: int, day_start: Any, day_end: Any
+) -> dict[str, Any]:
+    """Counts of the shared list (open + taken), the same rows ``list_items`` shows by default."""
+    return await fetch_one(
+        conn,
+        "SELECT COALESCE(SUM(status = 'open'), 0) AS open, "
+        "COALESCE(SUM(status = 'open' AND is_urgent), 0) AS urgent, "
+        "COALESCE(SUM(IF(status = 'open', price, 0)), 0) AS open_sum, "
+        "COALESCE(SUM(status = 'assigned' AND source <> 'personal'), 0) AS taken, "
+        "COALESCE(SUM(source <> 'personal' AND created_at >= %s AND created_at < %s), 0) AS added_today "
+        "FROM items WHERE circle_id = %s AND status IN ('open', 'assigned') "
+        "AND (source <> 'personal' OR created_by = %s)",
+        (day_start, day_end, circle_id, viewer_id),
+    )
+
+
 async def get_item(
     conn: aiomysql.Connection, circle_id: int, item_id: int, for_update: bool = False
 ) -> dict[str, Any] | None:
