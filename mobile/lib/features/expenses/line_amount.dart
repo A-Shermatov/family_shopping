@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/models.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/common.dart';
@@ -8,10 +9,10 @@ import '../../core/widgets/common.dart';
 /// What to do with the part of a request that wasn't bought.
 enum RestChoice { keep, close }
 
-/// How much of one checkout line was bought and at what price.
+/// How much of one checkout line was bought, at what price and in which category.
 /// [sum] is what the line costs; with [unitPrice] it is quantity × unit price.
 class LineAmount {
-  const LineAmount({this.quantity, this.unit, this.unitPrice, this.sum, this.rest});
+  const LineAmount({this.quantity, this.unit, this.unitPrice, this.sum, this.rest, this.categoryId, this.categorySet = false});
 
   final double? quantity;
   final String? unit;
@@ -21,6 +22,16 @@ class LineAmount {
   /// Set only when less was bought than asked (see [restOf]).
   final RestChoice? rest;
 
+  /// The item's own category; null — none, it goes to the receipt's category.
+  final int? categoryId;
+
+  /// The category was chosen in the item's window, so it is sent (null included).
+  final bool categorySet;
+
+  /// The same line with another sum typed by hand: the price per unit no longer holds.
+  LineAmount withSum(double? sum) =>
+      LineAmount(quantity: quantity, unit: unit, sum: sum, rest: rest, categoryId: categoryId, categorySet: categorySet);
+
   /// «2 кг × 15» / «2 кг» / null when nothing is set.
   String? get label {
     final q = quantity == null ? null : '${formatQuantity(quantity)} ${unitLabel(unit)}';
@@ -29,11 +40,12 @@ class LineAmount {
   }
 
   /// Fields for the checkout request (the sum itself travels as `price`).
-  Map<String, Object> toJson() => {
+  Map<String, Object?> toJson() => {
         if (quantity != null) 'quantity': _qty(quantity!),
         if (unit != null && unit!.trim().isNotEmpty) 'unit': unit!.trim(),
         if (unitPrice != null) 'unit_price': unitPrice!.toStringAsFixed(2),
         if (rest == RestChoice.keep) 'rest': 'keep',
+        if (categorySet) 'category_id': categoryId,
       };
 
   static String _qty(double q) => q == q.roundToDouble() ? q.toInt().toString() : q.toStringAsFixed(3);
@@ -60,8 +72,9 @@ double lineSum(double unitPrice, double? quantity) => ((unitPrice * (quantity ??
 
 const _units = ['шт', 'кг', 'г', 'л', 'уп'];
 
-/// «Сколько купили»: quantity, unit, price per unit and the sum; when less was bought
-/// than asked, whether to keep the rest on the list or close the request.
+/// The item's window at checkout: quantity, unit, price per unit or for all of it (the sum),
+/// its category; when less was bought than asked, whether to keep the rest on the list or close the request.
+/// [categories] empty — no category choice; [receiptCategory] is what an item without its own falls into.
 Future<LineAmount?> showLineAmountSheet(
   BuildContext context, {
   required String title,
@@ -70,10 +83,12 @@ Future<LineAmount?> showLineAmountSheet(
   double? askedQty,
   String? askedUnit,
   bool personal = false,
+  List<Category> categories = const [],
+  String? receiptCategory,
 }) {
   return showAppSheet<LineAmount>(
     context,
-    title: 'Сколько купили',
+    title: 'Покупка',
     builder: (_) => _LineAmountForm(
       title: title,
       initial: initial,
@@ -81,6 +96,8 @@ Future<LineAmount?> showLineAmountSheet(
       askedQty: askedQty,
       askedUnit: askedUnit,
       personal: personal,
+      categories: categories,
+      receiptCategory: receiptCategory,
     ),
   );
 }
@@ -93,6 +110,8 @@ class _LineAmountForm extends StatefulWidget {
     this.askedQty,
     this.askedUnit,
     this.personal = false,
+    this.categories = const [],
+    this.receiptCategory,
   });
 
   final String title;
@@ -101,6 +120,8 @@ class _LineAmountForm extends StatefulWidget {
   final double? askedQty;
   final String? askedUnit;
   final bool personal;
+  final List<Category> categories;
+  final String? receiptCategory;
 
   @override
   State<_LineAmountForm> createState() => _LineAmountFormState();
@@ -112,6 +133,7 @@ class _LineAmountFormState extends State<_LineAmountForm> {
   late final _unitPrice = TextEditingController(text: formatMoney(widget.initial.unitPrice, compact: true));
   late final _sum = TextEditingController(text: formatMoney(widget.initial.sum, compact: true));
   late RestChoice? _rest = widget.initial.rest;
+  late int? _categoryId = widget.initial.categoryId;
   String? _error;
 
   @override
@@ -158,6 +180,8 @@ class _LineAmountFormState extends State<_LineAmountForm> {
         unitPrice: up,
         sum: up != null ? lineSum(up, _quantity) : parseMoney(_sum.text),
         rest: left == null ? null : _rest,
+        categoryId: _categoryId,
+        categorySet: widget.initial.categorySet || _categoryId != widget.initial.categoryId,
       ),
     );
   }
@@ -237,7 +261,7 @@ class _LineAmountFormState extends State<_LineAmountForm> {
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
                 // Typing the sum means the price per unit is no longer what was typed.
                 onChanged: (_) => setState(() => _unitPrice.clear()),
-                decoration: InputDecoration(labelText: 'Сумма, $cur'),
+                decoration: InputDecoration(labelText: 'Сумма за всё, $cur'),
               ),
             ),
           ],
@@ -250,6 +274,35 @@ class _LineAmountFormState extends State<_LineAmountForm> {
               style: TextStyle(color: c.muted, fontSize: 12.5, fontWeight: FontWeight.w700),
             ),
           ),
+        if (widget.categories.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          const Text('Категория', style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoicePill(
+                key: const Key('line-category-none'),
+                label: 'Без своей',
+                selected: _categoryId == null,
+                onTap: () => setState(() => _categoryId = null),
+              ),
+              for (final cat in widget.categories)
+                ChoicePill(label: cat.name, selected: _categoryId == cat.id, onTap: () => setState(() => _categoryId = cat.id)),
+            ],
+          ),
+          if (_categoryId == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 4),
+              child: Text(
+                widget.receiptCategory == null
+                    ? 'Попадёт в общую категорию чека, если её выбрать'
+                    : 'Попадёт в общую категорию чека: «${widget.receiptCategory}»',
+                style: TextStyle(color: c.muted, fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+        ],
         if (left != null) ...[
           const SizedBox(height: 14),
           Text(

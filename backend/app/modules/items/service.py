@@ -371,6 +371,13 @@ def rest_of(
     return left if left > 0 else None
 
 
+async def set_categories(conn: aiomysql.Connection, circle_id: int, changes: list[tuple[int | None, int]]) -> None:
+    """Checkout: each item's own category, as chosen in its window. The items must be locked."""
+    for category_id in {c for c, _ in changes}:
+        await validate_category(conn, circle_id, category_id)
+    await repo.set_categories(conn, changes)
+
+
 async def mark_bought(conn: aiomysql.Connection, lines: list[dict[str, Any]], user_id: int) -> list[int]:
     """Checkout: the ticked items become ``purchased`` with what was actually bought.
 

@@ -347,3 +347,49 @@ async def test_a_request_can_be_closed_for_nothing(make_user):
     balances = await owner.get(f"/circles/{circle_id}/balances")
     assert balances.status_code == 200, balances.text
     assert all(Decimal(b["amount"]) == 0 for b in balances.json()["balances"])
+
+
+async def test_each_item_has_its_own_category_and_the_receipt_covers_the_rest(make_user):
+    owner = await make_user("Мама")
+    buyer = await make_user("Сын")
+    circle_id = await circle_with_members(owner, buyer)
+    fruit = await _category(owner, circle_id, "Фрукты")
+    home = await _category(owner, circle_id, "Для дома")
+    food = await _category(owner, circle_id, "Продукты")
+    apple = await _add(owner, circle_id, "Яблоки")
+    soap = await _add(owner, circle_id, "Мыло", category_id=fruit)  # put in the wrong one
+    bread = await _add(owner, circle_id, "Хлеб")
+    await _claim_all(buyer, circle_id)
+
+    r = await buyer.post(
+        f"/circles/{circle_id}/expenses/checkout",
+        json={
+            "purchased": [
+                {"item_id": apple["id"], "price": "30", "category_id": fruit},
+                {"item_id": soap["id"], "price": "20", "category_id": home},
+                {"item_id": bread["id"], "price": "5"},
+            ],
+            "extra_items": [{"title": "Губки", "price": "10", "category_id": home}],
+            "category_id": food,  # for what has no category of its own: the bread
+        },
+    )
+    assert r.status_code == 201, r.text
+    assert (await _item(owner, circle_id, apple["id"]))["category"]["id"] == fruit
+    assert (await _item(owner, circle_id, soap["id"]))["category"]["id"] == home
+    assert (await _item(owner, circle_id, bread["id"]))["category"] is None
+
+    summary = (await owner.get(f"/circles/{circle_id}/reports/summary")).json()
+    totals = {c["name"]: Decimal(c["total"]) for c in summary["by_category"]}
+    assert totals == {"Фрукты": 30, "Для дома": 30, "Продукты": 5}
+
+    # A category from another circle is refused, and nothing is bought.
+    other = await circle_with_members(owner)
+    alien = await _category(owner, other, "Чужая")
+    milk = await _add(owner, circle_id, "Молоко")
+    await _claim_all(buyer, circle_id)
+    r = await buyer.post(
+        f"/circles/{circle_id}/expenses/checkout",
+        json={"purchased": [{"item_id": milk["id"], "price": "9", "category_id": alien}]},
+    )
+    assert r.status_code == 400 and r.json()["error"]["code"] == "category_invalid"
+    assert (await _item(owner, circle_id, milk["id"]))["status"] == "assigned"

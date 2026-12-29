@@ -319,6 +319,10 @@ async def _checkout_circle(
         if lines:
             await repo.insert_lines(conn, expense_id, lines)
         if purchased:
+            # Before mark_bought, so a rest left on the list keeps the new category too.
+            await items_service.set_categories(
+                conn, m.circle_id, [(p.category_id, p.item_id) for p in purchased if p.category_given]
+            )
             await items_service.mark_bought(
                 conn, [p.bought() | ({"price": ZERO} if free else {}) for p in purchased], m.user_id
             )

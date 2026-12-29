@@ -233,6 +233,12 @@ async def return_to_pool(conn: aiomysql.Connection, item_ids: list[int], carry_o
     )
 
 
+async def set_categories(conn: aiomysql.Connection, changes: list[tuple[int | None, int]]) -> None:
+    """(category_id, item_id) pairs: the category chosen for each item at checkout."""
+    if changes:
+        await execute_many(conn, "UPDATE items SET category_id = %s WHERE id = %s", changes)
+
+
 async def mark_bought(conn: aiomysql.Connection, lines: list[dict[str, Any]], user_id: int) -> None:
     """purchased + what was actually bought. A new sum without a unit price drops the old unit price."""
     await execute_many(

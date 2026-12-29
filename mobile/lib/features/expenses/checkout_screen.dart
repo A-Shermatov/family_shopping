@@ -27,7 +27,7 @@ class _Extra {
   final price = TextEditingController();
   bool shared = true;
 
-  /// Quantity and price per unit, when entered («Сколько купили»).
+  /// Quantity, price per unit and category, when entered in its window.
   LineAmount? amount;
 
   bool get isFilled => title.text.trim().isNotEmpty || price.text.trim().isNotEmpty;
@@ -56,7 +56,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final Map<int, bool> _checked = {};
   final Map<int, TextEditingController> _prices = {};
 
-  /// Quantity, unit and price per unit of the lines where they were entered («Сколько купили»).
+  /// Quantity, unit, price per unit and category of the lines where they were entered in their window.
   final Map<int, LineAmount> _lineAmounts = {};
   final List<_Extra> _extras = [];
   final _place = TextEditingController();
@@ -110,7 +110,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         unit: item.unit,
         unitPrice: parseMoney(item.unitPrice),
         sum: parseMoney(_priceFor(item).text),
+        categoryId: item.category?.id,
       );
+
+  List<Category> _categoriesOf(int circleId) => ref.read(categoriesProvider(circleId)).valueOrNull ?? const <Category>[];
+
+  /// The receipt's own category in this circle, which takes the items without their own.
+  String? _receiptCategory(int circleId) =>
+      _categoriesOf(circleId).where((x) => x.id == _categoryIds[circleId]).map((x) => x.name).firstOrNull;
+
+  String? _categoryLabel(int circleId, int? categoryId) =>
+      categoryId == null ? null : _categoriesOf(circleId).where((x) => x.id == categoryId).map((x) => x.name).firstOrNull;
 
   Future<void> _editAmount(Circle circle, Item item) async {
     final result = await showLineAmountSheet(
@@ -121,6 +131,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       askedQty: parseMoney(item.quantity),
       askedUnit: item.unit,
       personal: item.isPersonal,
+      categories: _categoriesOf(circle.id),
+      receiptCategory: _receiptCategory(circle.id),
     );
     if (result == null || !mounted) return;
     setState(() {
@@ -135,6 +147,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       title: x.title.text.trim().isEmpty ? 'Без заявки' : x.title.text.trim(),
       initial: x.amount ?? LineAmount(sum: parseMoney(x.price.text)),
       currency: currency,
+      categories: _categoriesOf(x.circleId),
+      receiptCategory: _receiptCategory(x.circleId),
     );
     if (result == null || !mounted) return;
     setState(() {
@@ -147,16 +161,20 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   LineAmount? _afterSumTyped(LineAmount? a, String text) {
     if (a?.unitPrice == null) return a;
     if (parseMoney(text) == lineSum(a!.unitPrice!, a.quantity)) return a;
-    return LineAmount(quantity: a.quantity, unit: a.unit, sum: parseMoney(text), rest: a.rest);
+    return a.withSum(parseMoney(text));
   }
 
-  /// «2 кг × 15 · остаток 1 кг вернётся» under a line.
-  String _amountNote(Item item) {
+  /// «2 кг × 15 · Фрукты · остаток 1 кг вернётся» under a line; a tap opens the item's window.
+  String _amountNote(Circle circle, Item item) {
     final a = _lineAmounts[item.id];
-    final label = (a ?? _lineAmountFor(item)).label;
+    final line = a ?? _lineAmountFor(item);
+    final label = line.label;
+    final category = line.categorySet ? _categoryLabel(circle.id, line.categoryId) : item.category?.name;
     final left = a == null ? null : restOf(askedQty: parseMoney(item.quantity), askedUnit: item.unit, qty: a.quantity, unit: a.unit);
     return [
-      label ?? 'кол-во и цена за 1',
+      if (label == null && category == null) 'кол-во, цена, категория',
+      if (label != null) label,
+      if (category != null) category,
       if (left != null && a?.rest == RestChoice.keep) 'остаток ${formatQuantity(left)} ${unitLabel(item.unit)} вернётся',
       if (left != null && a?.rest == RestChoice.close) 'остаток закрыт',
     ].join(' · ');
@@ -213,11 +231,16 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       builder: (ctx) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          ListTile(
+            title: const Text('Общая категория чека'),
+            subtitle: const Text('Её получат товары без своей категории'),
+          ),
+          ListTile(title: const Text('Не выбрана'), onTap: () => Navigator.pop(ctx, 0)),
           for (final cat in categories) ListTile(title: Text(cat.name), onTap: () => Navigator.pop(ctx, cat.id)),
         ],
       ),
     );
-    if (id != null) setState(() => _categoryIds[circleId] = id);
+    if (id != null) setState(() => id == 0 ? _categoryIds.remove(circleId) : _categoryIds[circleId] = id);
   }
 
   String _categoryName(int circleId) {
@@ -439,7 +462,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                             if (showCircle) e.circle.name,
                           ].join(' · '),
                           tagColor: e.item.isPersonal ? c.carryInk : c.muted,
-                          amount: _amountNote(e.item),
+                          amount: _amountNote(e.circle, e.item),
                           price: _priceFor(e.item),
                           shared: e.circle.trackBalances ? _sharedItem(e.item) : null,
                           onShared: () => setState(() => _lineShared[e.item.id] = !_sharedItem(e.item)),
@@ -490,7 +513,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     _AmountLink(
-                                      text: x.amount?.label ?? 'кол-во и цена за 1',
+                                      text: [
+                                        x.amount?.label,
+                                        _categoryLabel(x.circleId, x.amount?.categoryId),
+                                      ].nonNulls.join(' · ').orIfEmpty('кол-во, цена, категория'),
                                       onTap: () => _editExtraAmount(byId[x.circleId]?.currency ?? main.currency, x),
                                     ),
                                     if (showCircle)
@@ -543,7 +569,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                                         child: Padding(
                                           padding: const EdgeInsets.symmetric(vertical: 2),
                                           child: Text(
-                                            'Категория: ${_categoryName(b.id)}',
+                                            'Общая категория: ${_categoryName(b.id)}',
                                             style: TextStyle(color: c.accInk, fontSize: 12.5, fontWeight: FontWeight.w700),
                                           ),
                                         ),
@@ -585,7 +611,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     if (!multi) ...[
                       const SizedBox(width: 8),
                       Expanded(
-                        child: _MetaButton(label: 'Категория', value: _categoryName(main.id), onTap: () => _pickCategory(main.id)),
+                        child: _MetaButton(label: 'Общая категория', value: _categoryName(main.id), onTap: () => _pickCategory(main.id)),
                       ),
                     ],
                     const SizedBox(width: 8),
@@ -702,7 +728,7 @@ class _LineRow extends StatelessWidget {
   final VoidCallback onToggle;
   final VoidCallback onChanged;
 
-  /// Tap on the title: «Сколько купили». Only the check ticks the line.
+  /// Tap on the title: the item's window (quantity, price, category). Only the check ticks the line.
   final VoidCallback? onOpen;
 
   @override
@@ -836,7 +862,7 @@ class _ShareToggle extends StatelessWidget {
   }
 }
 
-/// «кол-во и цена за 1» under a line bought without a request.
+/// «кол-во, цена, категория» under a line bought without a request: opens its window.
 class _AmountLink extends StatelessWidget {
   const _AmountLink({required this.text, required this.onTap});
 
@@ -862,4 +888,8 @@ class _AmountLink extends StatelessWidget {
       ),
     );
   }
+}
+
+extension on String {
+  String orIfEmpty(String other) => isEmpty ? other : this;
 }
